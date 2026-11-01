@@ -3,7 +3,55 @@
 #include <iostream>
 
 using Event = AssistProtocol::Event;
+
+static void check_service(const std::string& payload, int id, const char* domain, const char* service,
+                          const char* entity, bool has_data) {
+    JsonDocument doc;
+    assert(!deserializeJson(doc, payload));
+    assert(doc["id"] == id && doc["type"] == "call_service");
+    assert(doc["domain"] == domain && doc["service"] == service);
+    assert(doc.as<JsonObject>().size() == 4 + (entity ? 1u : 0u) + (has_data ? 1u : 0u));
+    if (entity) {
+        assert(doc["target"].as<JsonObject>().size() == 1 && doc["target"]["entity_id"] == entity);
+    } else {
+        assert(doc["target"].isNull());
+    }
+    if (has_data) assert(doc["service_data"].is<JsonObject>());
+    else assert(doc["service_data"].isNull());
+}
+
+static void service_calls() {
+    AssistProtocol p;
+    p.receive(R"({"type":"auth_ok"})");
+    p.begin("", true);
+    check_service(p.state_update("listening"), 2, "input_select", "select_option",
+                  "input_select.johan2_assist_state", true);
+    check_service(p.local_announcement_status("token", "playing"), 3, "input_text", "set_value",
+                  "input_text.johan2_announcement_status", true);
+    check_service(p.heartbeat(), 4, "input_button", "press", "input_button.johan2_voice_heartbeat", false);
+    check_service(p.wifi_report(-58), 5, "script", "johan2_wifi_report", nullptr, true);
+    RuntimeSnapshot snapshot;
+    check_service(p.diagnostics_report(snapshot), 6, "script", "johan2_diagnostics_report", nullptr, true);
+    check_service(p.pipeline_update("preferred"), 7, "input_text", "set_value",
+                  "input_text.johan2_voice_pipeline", true);
+
+    assert(p.receive(R"({"id":2,"type":"result","success":false})") == Event::SyncError);
+    assert(p.receive(R"({"id":3,"type":"result","success":false})") == Event::LocalAnnouncementError);
+    assert(p.receive(R"({"id":4,"type":"result","success":false})") == Event::SyncError);
+    assert(p.receive(R"({"id":5,"type":"result","success":false})") == Event::WifiError);
+    assert(p.receive(R"({"id":6,"type":"result","success":false})") == Event::DiagnosticsError);
+    assert(p.receive(R"({"id":7,"type":"result","success":false})") == Event::None);
+    assert(p.running && p.run_id == 1);
+    check_service(p.state_update("processing"), 8, "input_select", "select_option",
+                  "input_select.johan2_assist_state", true);
+    assert(p.receive(R"({"id":2,"type":"result","success":false})") == Event::None);
+    assert(p.receive(R"({"id":8,"type":"result","success":false})") == Event::SyncError);
+    p.reset();
+    assert(p.receive(R"({"id":8,"type":"result","success":false})") == Event::None);
+}
+
 int main() {
+    service_calls();
     AssistProtocol p;
     AssistProtocol startup;
     JsonDocument startup_request;

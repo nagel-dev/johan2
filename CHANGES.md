@@ -1,5 +1,10 @@
 # Changes
 
+## 2026-11-01 (shared HA service requests)
+
+- Share the common HA service-call envelope and serialization for state, announcement status, heartbeat, Wi-Fi, diagnostics, pipeline and media playback. Preserve per-request IDs, payloads and error handling.
+- Seven representative service messages match the previous version byte for byte; sanitized protocol, announcement, metrics and Assist tests and the ESP-IDF build pass. Not flashed; physical behavior is unverified.
+
 ## 2026-11-01 (shared background speech gate)
 
 - Share the readiness check for queued local announcements and startup speech, retaining their separate authentication, priority and deadline rules.

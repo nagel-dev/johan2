@@ -155,15 +155,10 @@ public:
     }
     std::string state_update(const char* state) {
         JsonDocument doc;
-        doc["id"] = state_id_ = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "input_select";
-        doc["service"] = "select_option";
-        doc["target"]["entity_id"] = "input_select.johan2_assist_state";
+        init_service_call(doc, state_id_ = ++next_id_, "input_select", "select_option",
+                          "input_select.johan2_assist_state");
         doc["service_data"]["option"] = state;
-        std::string result;
-        serializeJson(doc, result);
-        return result;
+        return serialize(doc);
     }
     std::string subscribe_announcements() {
         JsonDocument doc;
@@ -178,44 +173,26 @@ public:
     const std::string& local_announcement_token() const { return local_token_; }
     std::string local_announcement_status(const std::string& token, const char* state) {
         JsonDocument doc;
-        doc["id"] = local_status_id_ = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "input_text";
-        doc["service"] = "set_value";
-        doc["target"]["entity_id"] = "input_text.johan2_announcement_status";
+        init_service_call(doc, local_status_id_ = ++next_id_, "input_text", "set_value",
+                          "input_text.johan2_announcement_status");
         doc["service_data"]["value"] = std::string(state) + ":" + token;
-        std::string result;
-        serializeJson(doc, result);
-        return result;
+        return serialize(doc);
     }
     std::string heartbeat() {
         JsonDocument doc;
-        doc["id"] = heartbeat_id_ = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "input_button";
-        doc["service"] = "press";
-        doc["target"]["entity_id"] = "input_button.johan2_voice_heartbeat";
-        std::string result;
-        serializeJson(doc, result);
-        return result;
+        init_service_call(doc, heartbeat_id_ = ++next_id_, "input_button", "press",
+                          "input_button.johan2_voice_heartbeat");
+        return serialize(doc);
     }
     std::string wifi_report(int rssi) {
         JsonDocument doc;
-        doc["id"] = wifi_id_ = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "script";
-        doc["service"] = "johan2_wifi_report";
+        init_service_call(doc, wifi_id_ = ++next_id_, "script", "johan2_wifi_report");
         doc["service_data"]["rssi"] = rssi;
-        std::string result;
-        serializeJson(doc, result);
-        return result;
+        return serialize(doc);
     }
     std::string diagnostics_report(const RuntimeSnapshot& snapshot) {
         JsonDocument doc;
-        doc["id"] = diagnostics_id_ = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "script";
-        doc["service"] = "johan2_diagnostics_report";
+        init_service_call(doc, diagnostics_id_ = ++next_id_, "script", "johan2_diagnostics_report");
         auto data = doc["service_data"]["metrics"].to<JsonObject>();
         data["boot_id"] = snapshot.boot_id;
         data["uptime_s"] = snapshot.uptime_s;
@@ -232,21 +209,13 @@ public:
         data["sendspin_connected"] = snapshot.sendspin_connected;
         data["stream_active"] = snapshot.stream_active;
         data["status"] = snapshot.status();
-        std::string result;
-        serializeJson(doc, result);
-        return result;
+        return serialize(doc);
     }
     std::string pipeline_update(const char* pipeline) {
         JsonDocument doc;
-        doc["id"] = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "input_text";
-        doc["service"] = "set_value";
-        doc["target"]["entity_id"] = "input_text.johan2_voice_pipeline";
+        init_service_call(doc, ++next_id_, "input_text", "set_value", "input_text.johan2_voice_pipeline");
         doc["service_data"]["value"] = pipeline;
-        std::string result;
-        serializeJson(doc, result);
-        return result;
+        return serialize(doc);
     }
     Event receive(const char* text) {
         last_event_.clear();
@@ -472,11 +441,7 @@ public:
         const std::string media = resolve_media(response_media_, websocket_url, true);
         if (media.empty()) return {};
         JsonDocument doc;
-        doc["id"] = announcement_id = ++next_id_;
-        doc["type"] = "call_service";
-        doc["domain"] = "media_player";
-        doc["service"] = "play_media";
-        doc["target"]["entity_id"] = entity;
+        init_service_call(doc, announcement_id = ++next_id_, "media_player", "play_media", entity);
         doc["service_data"]["media_content_id"] = media;
         doc["service_data"]["media_content_type"] = response_mime_;
         doc["service_data"]["announce"] = true;
@@ -485,11 +450,22 @@ public:
         response_media_.clear();
         response_url_.clear();
         response_mime_.clear();
+        return serialize(doc);
+    }
+private:
+    static void init_service_call(JsonDocument& doc, int id, const char* domain, const char* service,
+                                  const char* entity = nullptr) {
+        doc["id"] = id;
+        doc["type"] = "call_service";
+        doc["domain"] = domain;
+        doc["service"] = service;
+        if (entity) doc["target"]["entity_id"] = entity;
+    }
+    static std::string serialize(const JsonDocument& doc) {
         std::string result;
         serializeJson(doc, result);
         return result;
     }
-private:
     bool awaiting_wake_ = false;
     static std::string resolve_media(const std::string& source, const char* websocket_url, bool allow_media_source) {
         if (source.empty()) return {};
