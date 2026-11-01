@@ -23,8 +23,10 @@ def method(name: str, return_type: str = "void") -> str:
     return block(f"{return_type} AssistClient::{name}(", True)
 
 
-announcer = SOURCE.index("} else if (!protocol_.command_active &&")
+announcer = SOURCE.index("} else if (background_speech_ready(now))")
 announcer = SOURCE[announcer + len("} else if ("):SOURCE.index(") {", announcer)]
+startup = SOURCE.index("} else if (protocol_.authenticated && local_announcement_token_.empty()")
+startup = SOURCE[startup + len("} else if ("):SOURCE.index(") {", startup)]
 
 HARNESS = r'''
 #include "assist_protocol.h"
@@ -73,6 +75,7 @@ struct AssistClient {
     void cancel_local_announcement() {}
     void reset_audio(bool preserve_end_cue = false);
     void request_listening_cue(bool ending = false);
+    bool background_speech_ready(int64_t now) const;
     bool start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url = {});
     void cancel_command(bool stop_playback);
     void wake() { @WAKE@ }
@@ -81,6 +84,7 @@ struct AssistClient {
     void schedule_cue() { const auto now = clock_us; @CUE@ }
     void launch() { const auto now = clock_us; const bool voice_allowed = true; @LAUNCH@ }
     bool notification_ready() { const auto now = clock_us; return @ANNOUNCER@; }
+    bool startup_ready() { const auto now = clock_us; return @STARTUP@; }
 };
 @METHODS@
 void event(AssistClient& c, const char* kind, int handler = 7) {
@@ -105,6 +109,34 @@ AssistClient* prepare(bool end_cue_enabled) {
     return c;
 }
 int main() {
+    // Both paths retain their original common gates; only startup needs HA
+    // authentication and must yield to a queued local announcement.
+    for (unsigned flags = 0; flags < 1024; ++flags) {
+        AssistClient c;
+        c.protocol_.command_active = flags & 1;
+        c.protocol_.announcement_pending = flags & 2;
+        c.remote_start_pending_ = flags & 4;
+        c.wake_handoff_ = flags & 8;
+        if (flags & 16) c.playback_.begin(PlaybackJob::Kind::Reply, 10000000);
+        if (flags & 32) c.deferred_reply_ = "reply";
+        c.cue_.pending = flags & 64;
+        c.cue_.playing = flags & 128;
+        c.protocol_.authenticated = flags & 256;
+        if (flags & 512) c.local_announcement_token_ = "notification";
+        const bool common = !c.protocol_.command_active && !c.protocol_.announcement_pending &&
+            !c.remote_start_pending_ && !c.wake_handoff_ && !c.playback_.speech() &&
+            c.deferred_reply_.empty() && !c.cue_.blocked(clock_us);
+        assert(c.notification_ready() == common);
+        assert(c.startup_ready() == (common && c.protocol_.authenticated && c.local_announcement_token_.empty()));
+    }
+    // The settling interval after a cue blocks both paths even without a pending cue.
+    AssistClient settling;
+    settling.protocol_.authenticated = true;
+    settling.cue_.resume_at = clock_us + 80;
+    assert(!settling.notification_ready() && !settling.startup_ready());
+    clock_us = settling.cue_.resume_at;
+    assert(settling.notification_ready() && settling.startup_ready());
+
     for (bool end_cue_enabled : {false, true}) {
         clock_us = 1000;
         auto* c = prepare(end_cue_enabled);
@@ -212,9 +244,10 @@ HARNESS = HARNESS.replace("@FINISH@", block("} else if (result == AssistProtocol
 HARNESS = HARNESS.replace("@CUE@", block("if (cue_.pending && !cue_.playing) {", True))
 HARNESS = HARNESS.replace("@LAUNCH@", block("if (voice_allowed &&", True))
 HARNESS = HARNESS.replace("@ANNOUNCER@", announcer)
+HARNESS = HARNESS.replace("@STARTUP@", startup)
 HARNESS = HARNESS.replace("@METHODS@", "\n".join(
     [method(n) for n in ["reset_audio", "request_listening_cue", "cancel_command"]]
-    + [method("start_playback", "bool")]))
+    + [method("start_playback", "bool"), method("background_speech_ready", "bool")]))
 with tempfile.TemporaryDirectory(prefix="johan2-assist-handoff-") as temp:
     source = Path(temp) / "test.cpp"
     binary = Path(temp) / "test"

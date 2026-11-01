@@ -1,5 +1,10 @@
 # Changes
 
+## 2026-11-01 (shared background speech gate)
+
+- Share the readiness check for queued local announcements and startup speech, retaining their separate authentication, priority and deadline rules.
+- The ESP-IDF build and sanitized Assist handoff/playback tests passed, including combinations of the shared gates and startup-specific conditions. Not flashed; physical playback remains unverified for this change.
+
 ## 2026-11-01 (existing audio output assessment)
 
 - Use the existing `AudioOutput` as the design baseline; consider a renderer only if integration and hardware tests show that the required timing or completion contract cannot be achieved otherwise. The existing DMA counter can include hardware silence, and the previous source-frame-only attempt prevented music startup.

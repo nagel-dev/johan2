@@ -199,6 +199,12 @@ void AssistClient::request_listening_cue(bool ending) {
     xQueueReset(audio_queue_);
 }
 
+bool AssistClient::background_speech_ready(int64_t now) const {
+    return !protocol_.command_active && !protocol_.announcement_pending &&
+           !remote_start_pending_ && !wake_handoff_ && !playback_.speech() &&
+           deferred_reply_.empty() && !cue_.blocked(now);
+}
+
 bool AssistClient::start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url) {
     if (playback_.active() || kind == PlaybackJob::Kind::None) return false;
     const bool cue = kind == PlaybackJob::Kind::StartCue || kind == PlaybackJob::Kind::EndCue;
@@ -697,8 +703,7 @@ void AssistClient::run() {
             if (now >= local_announcement_deadline_) {
                 ESP_LOGW(TAG, "Local announcement expired while waiting for voice playback");
                 finish_local_announcement(false);
-            } else if (!protocol_.command_active && !protocol_.announcement_pending && !remote_start_pending_ && !wake_handoff_ &&
-                       !playback_.speech() && deferred_reply_.empty() && !cue_.blocked(now)) {
+            } else if (background_speech_ready(now)) {
                 // Stop wake monitoring, not the Sendspin stream or its music queue.
                 if (protocol_.running && !send_text(protocol_.cancel_run())) transport_failed_.store(true);
                 if (protocol_.stop_running && !send_text(protocol_.cancel_stop())) transport_failed_.store(true);
@@ -715,9 +720,7 @@ void AssistClient::run() {
             if (now >= startup_deadline_) {
                 startup_url_.clear();
                 ESP_LOGW(TAG, "Startup speech expired while waiting for playback");
-            } else if (protocol_.authenticated && !protocol_.command_active && !protocol_.announcement_pending &&
-                       !remote_start_pending_ && !wake_handoff_ && !playback_.speech() &&
-                       local_announcement_token_.empty() && deferred_reply_.empty() && !cue_.blocked(now)) {
+            } else if (protocol_.authenticated && local_announcement_token_.empty() && background_speech_ready(now)) {
                 if (protocol_.running && !send_text(protocol_.cancel_run())) transport_failed_.store(true);
                 if (protocol_.stop_running && !send_text(protocol_.cancel_stop())) transport_failed_.store(true);
                 reset_audio();

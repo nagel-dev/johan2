@@ -38,6 +38,7 @@ private:
     void cancel_command(bool stop_playback);
     void publish_state(const char* state, bool force = false);
     void request_listening_cue(bool ending = false);
+    bool background_speech_ready(int64_t now) const;
     bool start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url = {});
     void report_local_announcement(const std::string& token, const char* state);
     void finish_local_announcement(bool success);

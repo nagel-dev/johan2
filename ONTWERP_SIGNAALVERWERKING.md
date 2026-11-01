@@ -36,7 +36,7 @@ De controller draait in de bestaande Assist-taak en beheert de microfoonroute, m
 
 De bestaande Assist-taak houdt één getypeerde lokale afspeelopdracht bij: startpiep, eindpiep, antwoord, aankondiging of opstartspraak. Start, deadline en afhandeling van het resultaat delen één pad; de piepgate en wachtende opdrachten behouden hun eigen timing en voorrang. Een eindpiep mag tijdens verwerking spelen. De beoogde controller handelt verlies en annulering eerst af, daarna een lopend gesprek of vervolg, vervolgens een wachtende aankondiging en ten slotte wakebewaking. De bestaande limiet van één wachtende aankondiging en 85 seconden blijft gelden.
 
-De huidige opstartspraak vraagt eenmaal na de eerste succesvolle HA-verbinding “Johan is gestart.” aan bij de ingestelde Assist-pipeline. Het voorbeeld gebruikt dezelfde lokale spraakuitgang en gain als directe antwoorden, wacht op andere spraak en vervalt bij een fout of als het te lang op afspelen wacht. HA en de TTS-dienst moeten beschikbaar zijn. De verwijderde Bose-meetfunctie en meettonen maken geen deel uit van dit ontwerp.
+De huidige opstartspraak vraagt eenmaal na de eerste succesvolle HA-verbinding “Johan is gestart.” aan bij de ingestelde Assist-pipeline. Opstartspraak en lokale aankondigingen delen dezelfde controle of de spraakuitgang beschikbaar is; opstartspraak vereist daarnaast een HA-verbinding en geeft voorrang aan een wachtende aankondiging. Het voorbeeld gebruikt dezelfde lokale spraakuitgang en gain als directe antwoorden en vervalt bij een fout of als het te lang op afspelen wacht. HA en de TTS-dienst moeten beschikbaar zijn. De verwijderde Bose-meetfunctie en meettonen maken geen deel uit van dit ontwerp.
 
 ## Opname en opdracht
 
