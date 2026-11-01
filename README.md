@@ -3,7 +3,10 @@
 ESP32-S3 N16R8 firmware that receives Sendspin audio from Music Assistant and
 outputs stereo line-level audio through a PCM5102A DAC. Spotify stays configured
 in Music Assistant; this device needs only Wi-Fi. No separate server or Home
-Assistant access token is needed.
+Assistant access token is needed for music playback. An HA token is required
+for the optional Assist and Home Assistant integrations.
+
+For previous changes and validation results, see [CHANGES.md](CHANGES.md).
 
 ## Hardware
 
@@ -62,12 +65,7 @@ credentials; empty settings reuse credentials already in NVS.
 
 ### Optional HomeDash Wi-Fi import
 
-HomeDash supplied the configuration pattern, ESP-IDF version, logging style,
-and Wi-Fi power-save choice. Its C6/display/HA settings are not suitable for
-this S3 audio board and are not copied. Its current saved Wi-Fi fields are
-placeholders, so enter real credentials in menuconfig.
-
-If HomeDash later has real credentials, before the first configuration run:
+To import existing HomeDash Wi-Fi credentials before the first configuration run:
 
 ```bash
 python3 scripts/import_homedash_wifi.py ../homedash/sdkconfig
@@ -101,49 +99,26 @@ Assistant 2.10.x, including 2.10.6. Enable legacy/unencrypted client support in
 the Music Assistant Sendspin provider if disabled. There is no pairing or
 transport authentication in this firmware version; use your trusted internal LAN.
 
-The previous v0.9.5 build required a newer Noise handshake (`psk_category`)
-that MA 2.10.x does not send. Sharing Noise support alone did not establish
-compatibility; the observed handshake failure supersedes the earlier source
-assessment.
-
 The player ID is derived from the board MAC and survives reboots. Last-server
-preference and static output delay are stored in NVS. Existing Wi-Fi and old
-pairing blobs are preserved; the legacy client does not use the old pairing
-records. The MAC-derived ID differs from the old key-derived ID, so Music
-Assistant may show a new player entry. No flash erase is needed.
+preference and static output delay are stored in NVS. The legacy client does not
+use old pairing records; Music Assistant may show a new player entry after an
+upgrade. No flash erase is needed.
 
 ## Implementation and limits
 
-- `main/network.cpp`: automatic Wi-Fi retry with backoff, without blocking the
-  ESP event loop; disconnect requests survive concurrent main-loop polls.
-  Modem sleep is disabled for audio. Connecting/reconnecting scans
-  all channels and prioritizes matching access points by signal strength rather
-  than stopping at the first match. This can take longer to connect and does not
-  add roaming while connected.
-- `main/audio_output.cpp`: Philips I2S, stereo 48 kHz / 16-bit, digital volume
-  and mute, cleared DMA buffers between streams. The hardware queue is 30 ms;
-  the original 2048-byte write buffer and 100 Hz RTOS tick are restored after
-  the smaller queue caused bad audio. DMA completion timestamps feed
-  Sendspin synchronization from task context, never directly from the ISR.
-- `main/main.cpp`: Sendspin player role, mDNS advertisement, NVS persistence,
-  and optional outgoing server connection.
-- Music lighting keeps the flowing colours, with short bass-attack pulses,
-  sustained midrange colour and pale treble highlights from both stereo channels.
-  Microphone activity blends a little white into the music colours. HomeDash
-  receives the same effect through the existing RGB mirror connection.
-- Initial volume is 35%; Music Assistant can change it. It is independent of
-  the Arduino library's 0–21 scale.
-- Johan2 attenuates the complete DAC output to half its former amplitude,
-  including mixed music and speech, direct replies and cues.
-  Sendspin music is attenuated by an additional eighth, without changing direct
-  speech or cues. This reduces the digital peak but does not
-  guarantee a safe acoustic loudness.
+- Wi-Fi reconnects automatically; access points are selected by signal strength
+  when connecting, but the device does not roam while connected.
+- The DAC uses stereo 48 kHz / 16-bit I2S with digital volume and mute.
+  The player volume is restored from NVS; without a valid saved volume it starts
+  muted. Music Assistant can change it. Digital attenuation does not guarantee
+  a safe acoustic loudness.
+- Music drives the RGB lighting; microphone activity adds white. HomeDash can
+  receive the same effect through its RGB mirror connection.
 - Only FLAC and PCM at 48 kHz, stereo, 16-bit are advertised. Music Assistant
   handles source conversion. No direct Spotify login or Spotify Connect.
 - The partition table reserves a 6 MB factory app. USB flashing only; OTA is
   not implemented.
 
-The firmware is built with ESP-IDF 6.0.1.
 Build verification and hardware verification are separate. Playback,
 Wi-Fi recovery, and synchronization must still be checked on the physical board
 with your Music Assistant version. For multi-room playback, compare with another
@@ -168,9 +143,8 @@ startup while ambient noise is calibrated. In silence it returns to music colour
 or turns off when no music is playing.
 Without an HA token the microphone is measured locally only. Enabling Assist
 streams microphone PCM over the LAN to Home Assistant for wake-word detection;
-HA Cloud processes command audio after the wake word. No recordings are stored
-by this firmware.
-Physical microphone/LED operation still needs verification after flashing.
+command audio is processed by the services configured in the HA pipeline.
+The optional recording diagnostics below temporarily hold audio in memory.
 
 ### Hey Jarvis via Home Assistant Assist
 
@@ -185,9 +159,10 @@ Physical microphone/LED operation still needs verification after flashing.
    `ws://haos.home:8123/api/websocket`. Save to the default `sdkconfig` file,
    which is ignored by Git. Do not paste the token into chat or tracked files.
    The optional pipeline ID stays blank when using your preferred assistant.
-   To hear replies, set **HA media_player entity for spoken replies** to the HA
-   entity ID of this player's Music Assistant entity (`media_player.…`) and select
-   a text-to-speech provider (such as Piper) in your HA assistant.
+   To hear replies, select a text-to-speech provider (such as Piper) in your HA
+   assistant and enable `JOHAN2_TTS_DIRECT`. For fallback playback, set **HA
+   media_player entity for spoken replies** to this player's Music Assistant
+   entity ID (`media_player.…`).
 3. Run `./scripts/idf.sh build`, then flash using your actual serial port.
 4. Say **“Hey Jarvis, volgend nummer op Johan2 AUX”**. The explicit player name
    matters: this custom WebSocket client has no HA device/area registration.
@@ -218,12 +193,10 @@ replies through the local mixer. When it is disabled or a reply cannot be decode
 media player using `media_player.play_media` with `announce: true`; Music Assistant
 handles playback and restoration of the music queue through Sendspin. Such
 fallback replies are attenuated like Sendspin music, unlike direct replies. This
-fallback is also permitted after decoder-buffer or HTTP-client allocation fails,
-without retaining a failed request's allocation. Firmware ducking ends before
-the reply so fallback speech is not additionally ducked. Capture stays stopped
-while the announcement service request is pending, with a 90-second watchdog and
-no automatic announcement retry (to avoid duplicate replies). Without a reply
-player configured, commands still work but there are no spoken answers.
+fallback is also permitted after decoder-buffer or HTTP-client allocation fails.
+Capture stays stopped while the announcement service request is pending, with a
+90-second watchdog and no automatic retry. Without direct playback or a configured
+reply player, commands still work but there are no spoken answers.
 
 Automatic notifications from the shared HA `script.announce` (for example the rice
 cooker and shower timer) can use the same local mixer instead of interrupting the
@@ -234,33 +207,17 @@ not the music player `media_player.johan2_aux`; it retains the selected TTS engi
 quiet hours and owner/HomeDash routing. The authenticated Assist connection follows
 `input_text.johan2_announcement_url` and reports `queued:<token>`,
 `playing:<token>`, `done:<token>` or `error:<token>` through
-`input_text.johan2_announcement_status`. No admin event-bus subscription, new
-firmware task or music pause/resume call is needed.
+`input_text.johan2_announcement_status`.
 
 Notifications wait behind active voice capture, processing, replies and cues, with
 an 85-second total queue/playback deadline. Reconnect snapshots are not replayed;
 empty/unavailable URL helpers and remote start/cancel interrupt pending playback.
-Cancellation shuts down an established TTS request's socket to interrupt blocked
-header/body reads. Connection setup uses a two-second transport timeout; once
-connected, HA still has thirty seconds per read to synthesize speech. DNS lookup
-timing remains controlled by the network stack. Socket lifetime is synchronized
-with HTTP disconnect events so an unrelated reused descriptor cannot be cancelled.
-The bridge serializes notifications and reports failures rather than retrying
-through Music Assistant, which could duplicate speech or stop music again. The
-audio tail is drained before completion is acknowledged and music returns to its
-normal level. Direct `tts.speak` calls to the MA music entity still use MA's
+The bridge reports failures rather than retrying through Music Assistant, which
+could duplicate speech or stop music again. Playback drains queued audio and
+waits for an estimated DMA duration; this does not prove the last sample was
+audible. Direct `tts.speak` calls to the MA music entity still use MA's
 stop-and-restore behavior; use the shared script or local announcement entity.
-
-The short HA proxy URL redirects to the generated audio. Direct playback follows
-up to three HTTP redirects and discards each redirect response body before decoding
-MP3/WAV, including redirects back to the same HA host. A request can still fail if
-the fetch or audio output fails; errors are reported rather than acknowledged as
-successful or retried through MA. If Sendspin temporarily stops delivering PCM,
-speech drains the queued samples in order and writes directly to I2S rather than
-waiting indefinitely for an inactive mixer. Concurrent I2S writes are serialized,
-while normal speech-buffer production does not wait on the music writer's lock.
-Partial I2S writes retain their unwritten speech tail for the next mix or direct
-drain; completion includes that tail rather than treating dequeued audio as played.
+Direct playback supports MP3/WAV and up to three HTTP redirects.
 
 The selected HA conversation agent must be allowed to see relevant entities. For
 “is de achterdeur open?”, expose the door sensor to Assist and give it a clear
@@ -276,9 +233,9 @@ times, not descriptions or locations. Calendar errors are reported as errors,
 not empty search results. A cloud conversation agent receives matching results;
 do not expose the script unless that sharing is acceptable.
 
-Logs report connection/authentication, wake detection and generic errors, without
-tokens, recognized text or server payloads. A rejected token disables Assist until
-reboot. Missing token leaves the player and microphone LED test functional.
+Logs include recognized speech text; handle serial output accordingly. A rejected
+token disables Assist until reboot. Missing token leaves the player and microphone
+LED test functional.
 Firmware compilation and host protocol tests do not verify physical wake-word
 recognition, LAN connectivity or playback quality.
 
@@ -287,19 +244,6 @@ an extra local speech threshold before the server's wake-word detector. The
 optional `JOHAN2_WAKE_VAD` bandwidth-saving gate retains its 500 ms pre-roll and
 one-second tail, but can reject quiet speech and is disabled by default. Existing
 local configurations must disable it explicitly to use this baseline.
-
-After detection, Johan2 cancels the wake subscription and opens a fresh STT run
-with the same conversation. STT initializes while microphone delivery is held
-for the existing wake tail and start cue; both runs share a single high beep.
-This prevents wake-stage buffered audio and VAD history from ending command
-capture before the user speaks. Late events from the retired subscription are
-ignored. Remote starts and follow-ups still start directly at STT. This change
-targets a reproduced start/end/start sequence; recognition rates and the cause
-of each early ending still require physical checks with music off first.
-
-Microphone transport allows up to 250 ms for a WebSocket write and buffers at most
-512 ms of captured audio. Longer stalls still restart Assist rather than delivering
-stale commands. A failed write logs only byte counts, never captured audio.
 
 Command listening always requests a short local start beep (80 ms, 1200 Hz).
 A lower 600 Hz end beep is controlled by `JOHAN2_LISTENING_CUE` and plays when
@@ -312,11 +256,8 @@ Background wake-word monitoring and the optional spoken-stop listener do not bee
 If HA recognizes no text, the end cue plays and Johan2 waits for the wake word
 again instead of starting another listening attempt. A recognized but unclear
 command can still receive one retry.
-The cues share the reply playback task and music mixer; they cannot overlap a direct
-reply, which waits for the end cue to finish. If an interrupted reply does not
-release that task within 300 ms of start-cue readiness, the command is cancelled
-and an error is reported instead of continuing silently. An end cue may be skipped
-if playback remains busy. The menuconfig option controls only the end beep.
+An end cue may be skipped if playback remains busy. The menuconfig option controls
+only the end beep.
 With `JOHAN2_HOMEDASH_SYNC`, the end beep can also be switched at runtime with
 `input_boolean.johan2_listening_cue` (from HomeDash's `ha/packages/johan2_assist.yaml`; shown on
 HomeDash's Home screen). Only `off` mutes the end beep; a missing helper leaves
@@ -327,9 +268,8 @@ firmware build and host checks do not establish audibility on the device.
 Once after startup, after the first successful HA connection, Johan2 requests
 “Johan is gestart.” from the configured
 Assist pipeline and plays it through the same local speech output and gain as
-direct replies and local announcements. Use it to set the Bose volume yourself.
-The example waits for ongoing speech and is skipped on generation or playback
-failure; it requires HA and its TTS service to be available.
+direct replies and local announcements. It waits for ongoing speech and is
+skipped on generation or playback failure; HA and its TTS service must be available.
 
 Host protocol check (requires the managed ArduinoJson component):
 
@@ -432,8 +372,8 @@ python3 tests/test_johan2_diagnostics.py
 ### Temporary microphone recording diagnostics
 
 Enable `JOHAN2_MIC_DIAGNOSTICS` in `./scripts/idf.sh menuconfig`, build and flash.
-It is disabled by default; the current local sdkconfig enables it for investigation.
-While enabled, the device exposes an unauthenticated HTTP endpoint on port 8081;
+It is disabled by default. While enabled, the device exposes an unauthenticated
+HTTP endpoint on port 8081;
 use it temporarily on a trusted LAN and disable it after testing.
 
 Start a fresh 15-second recording (replace DEVICE_IP with the device address):
@@ -462,33 +402,19 @@ interruptions, not proof that the I2S DMA stream lost no samples. This diagnosti
 does not measure downstream Assist queue/network losses. A stalled capture returns
 an HTTP error rather than presenting incomplete audio as a complete recording.
 
-Build success does not verify microphone wiring, signal quality, or playback.
-The initial hardware smoke test downloaded a valid 15-second WAV with no reported
-read errors and 0.195% rail-clipped samples at gain 16; acoustic conditions were
-uncontrolled, so a deliberate silence/near/far speech test is still required.
-
 ### Playback-reference AEC and music-on testing
 
 #### Browser comparison and capture
 
 Enable `JOHAN2_MIC_AEC` and `JOHAN2_MIC_DIAGNOSTICS` in menuconfig, then build
-and flash via `./scripts/idf.sh`. AEC is experimental and off by default. The local
-ignored sdkconfig enables it with fixed mic gain 4 and automatic gain disabled.
-The flashed device passed boot and endpoint captures. Speaker-bleed attenuation
-has been measured as described below; music-on wake-word accuracy remains unverified. No new microphone wiring is needed. ESP-SR is managed and pinned to
-2.4.2; AEC uses its speech-recognition mode without loading a wake-word model.
+and flash via `./scripts/idf.sh`. AEC is experimental and off by default; it
+requires no new microphone wiring. A recording alone does not establish music-on
+wake-word accuracy.
 
-The reference comes from the PCM actually sent by I2S, after volume, mute, music
-and direct-TTS mixing. Interrupt callbacks copy fixed-size DMA blocks into bounded
-queues; resampling and AEC run only in the capture task. A 63-tap low-pass converts
-the stereo average from 48 kHz to 16 kHz. DMA timestamps align playback and capture,
-with integer time lookup rather than assuming both I2S controllers stay in phase.
-AEC frame/history storage and the TTS audio buffer live in PSRAM; queue/ISR and
-DMA storage remain internal. Playback DMA resources are reserved before AEC starts.
-AEC runs before high-pass, optional profile denoising, and gain/clipping. It uses
-512-sample (32 ms) frames and 16 ms reference lookahead; frame assembly and lookahead
-add latency. Missing/stale references bypass cancellation for that frame. Queue
-losses discard incomplete microphone frames and are counted in diagnostics.
+The playback reference comes from I2S after volume, mute, music and direct-TTS
+mixing. AEC runs before high-pass, optional profile denoising, and gain/clipping.
+Missing or stale references bypass cancellation for that frame; queue losses are
+counted in diagnostics.
 
 The Bose/AUX speaker's own volume is outside this digital reference. Its setting
 and the player's percentage together determine room loudness; the player percentage
@@ -559,14 +485,6 @@ music, expect many processed frames and zero drops; an initialized AEC with zero
 processed frames means it was bypassed. Missing-reference counts can rise around
 playback start/stop. Processing time includes reference resampling and AEC across
 the complete frame; block intervals are normally about 32 ms with AEC enabled.
-The Bose Mini installation measured about 30 ms of speaker-path delay. Its current
-ignored local configuration starts at 25 ms, leaving a small causal margin for the
-AEC filter. Separate music-only captures measured approximately 6.6 dB input/output
-attenuation at 0 ms and 11–12 dB at 25–30 ms, with zero queue drops. These were
-different music segments, not an identical-signal laboratory comparison, and do
-not establish wake-word detection rates. DSP runs on core 1 with the hot capture/AEC
-sources optimized; a prior music-on capture exposed CPU-0 idle starvation.
-
 The endpoint returns 503 if AEC is disabled or failed initialization. Existing
 `/mic.wav` and `/mic-compare.wav` remain available. The same temporary diagnostics
 access and in-memory recording behavior described above applies.
@@ -591,25 +509,13 @@ contains the exact Assist int16 samples multiplied by 65536, preserving their
 level in 32-bit PCM. The two channels are captured in the same microphone task
 iteration. The original `/mic.wav` endpoint remains mono 16-bit PCM.
 
-The left channel has no firmware DC removal or gain. It will normally sound much
-quieter than the right channel: gain 16 adds about 24 dB, while the current
-fixed gain 4 adds about 12 dB. With automatic gain enabled the level difference
-varies; consult the effective gain metadata. Compare
-spectra after accounting for gain, the first-order DC filter (pole
-255/256, approximately 10 Hz cutoff at 16 kHz), and the configurable rumble
-high-pass filter (100 Hz by default). Both channels are downstream of
-the microphone and I2S receiver; this comparison cannot on its own distinguish
-acoustic, microphone hardware, power, or I2S faults. Response level/clipping
-metrics still refer to the processed Assist channel.
+The left channel has no firmware DC removal or gain and will normally sound
+quieter. Account for the fixed gain, DC filter and configurable high-pass filter
+when comparing the channels. Both are downstream of the microphone and I2S
+receiver, so the comparison cannot on its own distinguish acoustic, microphone,
+power or I2S faults. Level and clipping metrics refer to the processed channel.
 
-Source review against ESP-IDF 6.0.1 confirms Philips timing with a one-bit shift,
-32-bit slots, two physical slots per frame (64 BCLK cycles), left-slot receive,
-and signed conversion without an unsigned intermediate. This matches the
-[INMP441 I2S interface](https://www.invensense.com/wp-content/uploads/2015/02/INMP441.pdf),
-assuming the physical module is an INMP441 and its L/R pin is grounded.
-The conversion was extracted without changing its algorithm into `main/mic_pcm.h`.
-Host checks cover signed polarity, saturation, constant-offset decay and zero
-input; these checks do not verify physical timing or microphone quality:
+Host check for PCM conversion:
 
 ```sh
 c++ -std=c++17 -Wall -Wextra -Werror -I main tests/mic_pcm_test.cpp -o /tmp/johan2-mic-pcm-test
@@ -619,10 +525,9 @@ c++ -std=c++17 -Wall -Wextra -Werror -I main tests/mic_pcm_test.cpp -o /tmp/joha
 ### Microphone rumble filter
 
 `JOHAN2_MIC_HIGHPASS_HZ` defaults to 100 Hz (range 0–300 Hz). A second-order
-Butterworth high-pass runs in the microphone task after the existing DC removal
-and before gain/saturation. At 100 Hz cutoff it attenuates 30 Hz by roughly 21 dB
-and 50 Hz by roughly 12 dB; 500 Hz and 1 kHz remain within 0.2 dB in host tests.
-It can reduce voice bass and does not repair microphone, contact or I2S faults.
+Butterworth high-pass runs in the microphone task after DC removal and before
+gain/saturation. It can reduce voice bass and does not repair microphone, contact
+or I2S faults.
 Setting it to 0 restores the original DC-removal-only path for comparison.
 
 Assist, `/mic.wav`, and the right channel of `/mic-compare.wav` all receive the
@@ -632,35 +537,17 @@ Verify audible quality and speech recognition on hardware after flashing.
 
 ### Experimental measured-profile noise suppression
 
-`JOHAN2_MIC_PROFILE_DENOISE` enables a soft spectral suppressor calibrated from
-user recordings mic-18 (noisy seconds 5–8 at HP100) and mic-27 (quiet seconds 3–9
-at HP180), both at gain 16. It is disabled by default and enabled in the current
-ignored local sdkconfig for a listening trial. No recordings are embedded or
-committed; `main/mic_noise_profile.h` contains only 257 power values. Generation
-corrects for the two high-pass responses and gain, targets only bins showing
-more than 6 dB excess over the quiet reference, and leaves bins above 2 kHz alone.
-The comparison is approximate: the two recordings were made at different times.
-
-The suppressor uses a 512-point FFT, sqrt-Hann windows with 50% overlap, soft
-power-based attenuation (maximum about 20 dB per targeted bin) and frequency/time
-smoothing. Clear signals above the stored noise floor receive less attenuation.
-It runs after HP/DC removal and before configurable gain and final clipping,
-using fixed capture-task storage (about 20 KB), no per-block allocation or
-networking, and a bounded FFT per 256 samples. Its 512-sample (32 ms) delay applies
-to Assist, `/mic.wav`, and the processed comparison channel. The raw comparison
-channel is untouched and leads the processed channel by 512 samples when enabled;
-account for this delay before comparing waveforms. Turning the option off
-restores the high-pass-only path with zero additional spectral-filter delay.
+`JOHAN2_MIC_PROFILE_DENOISE` enables an experimental spectral suppressor based
+on a measured noise profile; it is disabled by default. It runs after HP/DC removal
+and before gain and clipping. Its 512-sample (32 ms) delay applies to Assist,
+`/mic.wav`, and the processed comparison channel. The raw comparison channel is
+untouched and leads by 512 samples when enabled.
 
 Diagnostic metadata includes `profile_denoise`, `delay_samples` and
 `max_processing_us` (maximum measured DSP wall time per capture block during the
-recording). Read-error counts and intervals do not establish DMA continuity;
-a physical smoke test measured a maximum 7.928 ms DSP wall time for a 16 ms
-block, with no reported read errors. Playback coexistence and broader load
-conditions still require hardware checks. That uncontrolled recording contained
-90 clipped output samples; suppression does not guarantee clipping-free audio.
-This filter can attenuate weak speech or color voices and cannot restore audio
-lost through an intermittent connection or already clipped in the microphone.
+recording). Read-error counts and intervals do not establish DMA continuity.
+The filter can attenuate weak speech or color voices; it cannot repair lost or
+clipped audio. Verify playback coexistence and recognition on hardware.
 
 Host tests and the audition utility use the same C++ implementation as firmware:
 
@@ -674,36 +561,13 @@ The utility accepts already HP/DC-filtered signed 16-bit mono PCM on stdin;
 arguments are high-pass cutoff and recording gain. Output contains 512 trailing
 flush samples. Remove its first 512 samples to align it to the input for audition
 and level comparison. `tools/make_mic_noise_profile.py` (requires numpy) regenerates
-the numeric header from the two original WAVs without copying source audio into
-the project. In an offline trial on mic-18, the known noisy seconds 5–8 fell by
-9.7 dB RMS and the louder seconds 0–4 fell by 0.8 dB. These measurements do not
-establish speech recognition or perceptual quality.
-
-### Accepted fixed-gain microphone baseline (2026-10-18)
-
-The user accepted the filtered quiet recording and subsequently confirmed improved
-music-on recording after reducing gain from 16 to 4. Reproduce this fixed-gain reference
-through menuconfig or ignored local sdkconfig settings:
-
-```ini
-CONFIG_JOHAN2_MIC_GAIN=4
-CONFIG_JOHAN2_MIC_HIGHPASS_HZ=180
-CONFIG_JOHAN2_MIC_PROFILE_DENOISE=y
-CONFIG_JOHAN2_MIC_DIAGNOSTICS=y
-```
-
-Repository defaults remain gain 16 / HP100 with profile suppression and HTTP
-diagnostics disabled. Credentials and local sdkconfig are not committed. The
-LED duplicate-frame change is part of the firmware; its contribution to the
-listening improvement is unproven. Build with `./scripts/idf.sh build` after
-applying local settings, then flash the intended device. Listening feedback does
-not establish clipping-free operation at every music level or Assist recognition.
+the numeric header from the original WAVs without copying source audio into the
+project.
 
 ### Fixed microphone gain
 
-Microphone PCM uses only the fixed `JOHAN2_MIC_GAIN` multiplier after noise
-suppression. Automatic microphone gain control has been removed, and all HA
-Assist requests explicitly disable HA automatic gain. `X-Mic-Metrics` reports
+Microphone PCM uses the fixed `JOHAN2_MIC_GAIN` multiplier after noise
+suppression. HA automatic gain is disabled. `X-Mic-Metrics` reports
 `agc=0` and the fixed effective gain during capture.
 
 ### HomeDash listening state and remote wake
@@ -711,8 +575,7 @@ Assist requests explicitly disable HA automatic gain. `X-Mic-Metrics` reports
 Install HomeDash's `ha/packages/johan2_assist.yaml` as `/config/packages/johan2_assist.yaml` on HA
 (packages enabled), validate the configuration and load its helpers/scripts.
 Enable `JOHAN2_HOMEDASH_SYNC` in Johan2 and `HOMEDASH_JOHAN2_ASSIST` in HomeDash;
-both default off and are enabled in the current local configurations. Rebuild and
-flash both devices. Existing HomeDash transcript posting is unchanged.
+both default off. Rebuild and flash both devices.
 
 Johan2 publishes `input_select.johan2_assist_state`: `idle` means wake-word armed,
 not command capture; `starting`, `listening`, `processing`, `speaking`, `error`
@@ -729,30 +592,17 @@ Both `script.johan2_assist_start` and the existing HomeDash `assist` remote comm
 start Johan2 STT directly, without a spoken wake word or a second HomeDash audio
 pipeline. The package scripts press `input_button.johan2_assist_start/cancel`;
 Johan2 uses a filtered `subscribe_entities` subscription to just these two helpers.
-This works with a normal device account (custom event-bus subscriptions were
-rejected by the deployed account). Initial/restored snapshots, duplicate button
-timestamps and old subscription/run IDs cannot replay a wake. The Assist owner
-task cancels the passive wake run with HA `unsubscribe_events` on its existing
-authenticated socket, then starts at `stt`
-with the same microphone, conversation and reply route. Wait for listening on
-HomeDash before speaking; `starting` does not indicate active capture.
+Wait for listening on HomeDash before speaking; `starting` does not indicate
+active capture.
 
 `script.johan2_assist_cancel` / `assist cancel` cancels a pending/listening command
 and rearms wake detection. The UI button toggles cancel while active; repeated
-non-UI start commands are ignored while busy. Already playing TTS is not stopped,
-and completed HA actions are not undone. Optional duration arguments from the
+non-UI start commands are ignored while busy. Cancellation also stops local
+speech playback where possible; completed HA actions are not undone, nor can
+already delegated playback necessarily be stopped. Optional duration arguments from the
 legacy HomeDash capture path do not set Johan2's capture duration; HA VAD/timeout
 controls it. HomeDash local mic-level/echo diagnostics remain local, and disabling
 its remote mode restores the original HomeDash microphone Assist path.
-
-Validation: protocol host tests and both ESP-IDF builds passed. Both devices were
-flashed with verified hashes; start/listen/cancel passed through the direct and
-existing HomeDash remote routes, and helper state recovery took 14.9 seconds.
-The initial test cancelled immediately on listening and missed a user-reported
-short failed capture. The follow-up keeps remote listening visibly on screen,
-labels startup separately, and reports a failed capture for five seconds instead
-of silently closing. Full spoken capture/reply cycles were observed in device
-logs; the user confirmed that the revised flow works well.
 
 ### Shared voice ownership and HomeDash takeover
 

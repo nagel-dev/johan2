@@ -1,5 +1,9 @@
 # Changes
 
+## 2026-11-01 (README cleanup)
+
+- Shorten historical implementation and measurement details in the README, retain current setup and diagnostic guidance, and correct volume, cancellation and speech-logging descriptions. Historical results remain in this log.
+
 ## 2026-11-01 (shared HA service requests)
 
 - Share the common HA service-call envelope and serialization for state, announcement status, heartbeat, Wi-Fi, diagnostics, pipeline and media playback. Preserve per-request IDs, payloads and error handling.
