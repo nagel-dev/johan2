@@ -136,11 +136,11 @@ voor pakketten, de douchetimer, handmatige tests en de deurmelding-blueprint.
 
 Wire VDD to 3V3 (never 5V), GND and L/R to GND, SCK to GPIO18,
 WS to GPIO8, and SD to GPIO17. The microphone uses a separate I2S controller
-at 16 kHz with 32-bit left-channel slots. The RGB LED retains its coloured music effect. Sound above the microphone noise
-threshold temporarily overrides it with white; brightness follows RMS level with
-a short decay, capped at 35% per colour. Keep quiet for the first second after
-startup while ambient noise is calibrated. In silence it returns to music colours
-or turns off when no music is playing.
+at 16 kHz with 32-bit left-channel slots. The RGB LED retains its coloured music
+effect and adds white for microphone activity. Without music, microphone bass and
+treble drive the colours, bounded by the overall level above the noise threshold.
+Brightness has a short decay and is capped at 35% per colour. Keep quiet for the
+first second after startup while ambient noise is calibrated.
 Without an HA token the microphone is measured locally only. Enabling Assist
 streams microphone PCM over the LAN to Home Assistant for wake-word detection;
 command audio is processed by the services configured in the HA pipeline.

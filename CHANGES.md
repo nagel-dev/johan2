@@ -1,5 +1,10 @@
 # Changes
 
+## 2026-11-01 (quieter microphone LED)
+
+- Bound idle microphone band levels by the overall activity above the ambient-noise threshold, so isolated frequency peaks cannot light the LED when the overall sound is below that threshold. Microphone and Assist audio are unchanged; physical LED behaviour still needs verification.
+- Built and flashed to the ESP32-S3 over USB; the written image hashes were verified. Physical LED behaviour has not yet been confirmed.
+
 ## 2026-11-01 (README cleanup)
 
 - Shorten historical implementation and measurement details in the README, retain current setup and diagnostic guidance, and correct volume, cancellation and speech-logging descriptions. Historical results remain in this log.

@@ -4,6 +4,7 @@
 #include "runtime_metrics.h"
 #include "assist_client.h"
 #include "mic_diagnostics.h"
+#include "mic_led.h"
 #include "mic_pcm.h"
 #include "mic_aec.h"
 #if CONFIG_JOHAN2_MIC_PROFILE_DENOISE
@@ -658,9 +659,8 @@ void AudioOutput::microphone_task(void* context) {
                 bass_max = std::max(bass_max, std::abs(led_lp_slow));
                 treble_max = std::max(treble_max, std::abs(sample - led_lp_fast));
             }
-            const float range = std::max(8000.0f, threshold * 2.0f);
-            const auto bass_level = static_cast<uint8_t>(std::clamp((bass_max - threshold / 2) * 255.0f / range, 0.0f, 255.0f));
-            const auto treble_level = static_cast<uint8_t>(std::clamp((treble_max * 2 - threshold / 2) * 255.0f / range, 0.0f, 255.0f));
+            const auto bass_level = mic_led_band_level(bass_max, threshold, level);
+            const auto treble_level = mic_led_band_level(treble_max * 2, threshold, level);
             uint8_t bass_prev = self.mic_bass_peak_.load();
             while (bass_level > bass_prev && !self.mic_bass_peak_.compare_exchange_weak(bass_prev, bass_level)) {}
             uint8_t treble_prev = self.mic_treble_peak_.load();
