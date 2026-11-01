@@ -11,6 +11,7 @@
 #include "assist_protocol.h"
 #include "tts_player.h"
 #include "listening_cue.h"
+#include "playback_job.h"
 #include "esp_websocket_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -37,6 +38,7 @@ private:
     void cancel_command(bool stop_playback);
     void publish_state(const char* state, bool force = false);
     void request_listening_cue(bool ending = false);
+    bool start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url = {});
     void report_local_announcement(const std::string& token, const char* state);
     void finish_local_announcement(bool success);
     void cancel_local_announcement();
@@ -44,14 +46,12 @@ private:
     AudioOutput* audio_{nullptr};
     uint32_t metrics_boot_id_{0};
     int64_t diagnostics_report_at_{0};
-    bool direct_playing_{false};
-    bool direct_timed_out_{false};
-    bool startup_requested_{false}, startup_playing_{false};
+    PlaybackJob playback_;
+    bool startup_requested_{false};
     std::string startup_url_;
     int64_t startup_deadline_{0};
     std::string local_announcement_url_, local_announcement_token_;
     int64_t local_announcement_deadline_{0};
-    bool local_announcement_playing_{false}, local_announcement_cancelled_{false};
     ListeningCueGate cue_;
     std::string deferred_reply_;
     QueueHandle_t audio_queue_{nullptr};

@@ -333,12 +333,19 @@ failure; it requires HA and its TTS service to be available.
 
 Host protocol check (requires the managed ArduinoJson component):
 
+On macOS 26, older selected Xcode toolchains can crash AddressSanitizer before
+the test starts. If Command Line Tools 26.6 are installed, select them for this
+shell with `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` before
+running the checks below. This does not change the system-wide Xcode selection;
+use `unset DEVELOPER_DIR` afterwards to return to it.
+
 ```sh
 c++ -std=c++17 -Wall -Wextra -Werror -I main \
   -I managed_components/bblanchon__arduinojson/src \
   tests/assist_protocol_test.cpp -o /tmp/johan2-assist-protocol-test
 /tmp/johan2-assist-protocol-test
 python3 tests/assist_handoff_test.py
+python3 tests/assist_playback_test.py
 c++ -std=c++17 -Wall -Wextra -Werror -I main \
   -I managed_components/bblanchon__arduinojson/src \
   tests/announcement_protocol_test.cpp -o /tmp/johan2-announcement-protocol-test

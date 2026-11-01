@@ -19,8 +19,8 @@ def block(marker: str, include_condition: bool = False) -> str:
     return SOURCE[start if include_condition else opening + 1:end if include_condition else end - 1]
 
 
-def method(name: str) -> str:
-    return block(f"void AssistClient::{name}(", True)
+def method(name: str, return_type: str = "void") -> str:
+    return block(f"{return_type} AssistClient::{name}(", True)
 
 
 announcer = SOURCE.index("} else if (!protocol_.command_active &&")
@@ -29,6 +29,7 @@ announcer = SOURCE[announcer + len("} else if ("):SOURCE.index(") {", announcer)
 HARNESS = r'''
 #include "assist_protocol.h"
 #include "listening_cue.h"
+#include "playback_job.h"
 #include <atomic>
 #include <cassert>
 #include <cinttypes>
@@ -46,6 +47,7 @@ void xQueueReset(int) {}
 struct Playback {
     int starts = 0;
     void cancel() {}
+    bool start(const std::string&) { ++starts; return true; }
     bool start_listening_cue(bool ending) { assert(!ending); ++starts; return true; }
 };
 struct AssistClient {
@@ -55,7 +57,8 @@ struct AssistClient {
     std::atomic<bool> accepting_{true}, command_active_{false}, transport_failed_{false};
     int audio_queue_ = 0;
     bool wake_handoff_ = false, remote_start_pending_ = false, followup_ = false;
-    bool followup_used_ = false, followup_speech_seen_ = false, direct_playing_ = false;
+    bool followup_used_ = false, followup_speech_seen_ = false;
+    PlaybackJob playback_;
     unsigned followup_count_ = 0;
     int64_t wake_at_ = 0, conversation_last_ = 0, wake_tail_until_ = 0;
     int64_t retry_at_ = 0, followup_deadline_ = 0, run_deadline_ = 0;
@@ -70,6 +73,7 @@ struct AssistClient {
     void cancel_local_announcement() {}
     void reset_audio(bool preserve_end_cue = false);
     void request_listening_cue(bool ending = false);
+    bool start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url = {});
     void cancel_command(bool stop_playback);
     void wake() { @WAKE@ }
     void listening() { @LISTENING@ }
@@ -189,7 +193,7 @@ int main() {
     // A required start cue cannot turn into silent command capture when playback stays busy.
     clock_us = 1000;
     auto* busy = prepare(false);
-    busy->direct_playing_ = true;
+    busy->playback_.begin(PlaybackJob::Kind::Reply, clock_us + 10000000);
     clock_us = 601000;
     busy->schedule_cue();
     assert(busy->cue_.pending && busy->tts_.starts == 0);
@@ -208,7 +212,9 @@ HARNESS = HARNESS.replace("@FINISH@", block("} else if (result == AssistProtocol
 HARNESS = HARNESS.replace("@CUE@", block("if (cue_.pending && !cue_.playing) {", True))
 HARNESS = HARNESS.replace("@LAUNCH@", block("if (voice_allowed &&", True))
 HARNESS = HARNESS.replace("@ANNOUNCER@", announcer)
-HARNESS = HARNESS.replace("@METHODS@", "\n".join(method(n) for n in ["reset_audio", "request_listening_cue", "cancel_command"]))
+HARNESS = HARNESS.replace("@METHODS@", "\n".join(
+    [method(n) for n in ["reset_audio", "request_listening_cue", "cancel_command"]]
+    + [method("start_playback", "bool")]))
 with tempfile.TemporaryDirectory(prefix="johan2-assist-handoff-") as temp:
     source = Path(temp) / "test.cpp"
     binary = Path(temp) / "test"

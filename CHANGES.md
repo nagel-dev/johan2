@@ -1,5 +1,24 @@
 # Changes
 
+## 2026-11-01 (existing audio output assessment)
+
+- Use the existing `AudioOutput` as the design baseline; consider a renderer only if integration and hardware tests show that the required timing or completion contract cannot be achieved otherwise. The existing DMA counter can include hardware silence, and the previous source-frame-only attempt prevented music startup.
+- Built and flashed the typed-playback firmware over USB with verified hashes. A filtered serial capture observed HA authentication and the startup speech playback result; USB opening may reset this board. The user confirmed that the start cue, spoken reply, announcement and cancellation during playback all work. This is a qualitative check, not a timing or reliability measurement.
+
+## 2026-11-01 (host sanitizer toolchain)
+
+- Install Apple Command Line Tools 26.6 locally and document selecting them per shell, without changing the system-wide Xcode selection. Their AddressSanitizer starts successfully on this macOS 26 host and detects a test heap overflow; the selected older Xcode runtime crashes before `main`. Enable address/undefined sanitizers for the playback-job harness as well.
+- All seven Python host harnesses passed with both sanitizers under the new toolchain.
+
+## 2026-11-01 (typed playback job)
+
+- Use one typed Assist playback job for replies, announcements, startup speech and cues, with a shared start and completion path. Preserve cue scheduling, cancellation, fallback and pending-request deadlines.
+- ESP-IDF build and host playback, handoff, protocol, cue and TTS checks passed. The handoff and TTS harnesses ran without sanitizers because the local sanitizer runtime terminates with SIGILL. Physical playback has not been verified.
+
+## 2026-11-01 (signal-processing design alignment)
+
+- Align the design with the removed Bose measurement, current music attenuation and startup speech. Documentation only.
+
 ## 2026-11-01 (shorter startup speech)
 
 - Shorten the spoken startup example to “Johan is gestart.”

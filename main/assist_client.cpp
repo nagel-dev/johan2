@@ -168,7 +168,7 @@ void AssistClient::cancel_command(bool stop_playback) {
     reset_audio();
     if (stop_playback) {
         cancel_local_announcement();
-        if (direct_playing_) tts_.cancel();
+        if (playback_.speech()) tts_.cancel();
     }
     if (protocol_.stop_running && !send_text(protocol_.cancel_stop())) transport_failed_.store(true);
     if (protocol_.running && !send_text(protocol_.cancel_run())) transport_failed_.store(true);
@@ -199,6 +199,14 @@ void AssistClient::request_listening_cue(bool ending) {
     xQueueReset(audio_queue_);
 }
 
+bool AssistClient::start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url) {
+    if (playback_.active() || kind == PlaybackJob::Kind::None) return false;
+    const bool cue = kind == PlaybackJob::Kind::StartCue || kind == PlaybackJob::Kind::EndCue;
+    if (!(cue ? tts_.start_listening_cue(kind == PlaybackJob::Kind::EndCue) : tts_.start(url))) return false;
+    playback_.begin(kind, deadline);
+    return true;
+}
+
 void AssistClient::forward_to_player() {
     const auto request = protocol_.announcement(CONFIG_JOHAN2_HA_REPLY_PLAYER, CONFIG_JOHAN2_HA_WS_URL);
     if (request.empty()) {
@@ -221,13 +229,12 @@ void AssistClient::finish_local_announcement(bool success) {
     ESP_LOGI(TAG, "Local announcement %s", success ? "finished" : "failed or cancelled");
     local_announcement_url_.clear();
     local_announcement_token_.clear();
-    local_announcement_playing_ = local_announcement_cancelled_ = false;
 }
 
 void AssistClient::cancel_local_announcement() {
     if (local_announcement_token_.empty()) return;
-    if (local_announcement_playing_) {
-        local_announcement_cancelled_ = true;
+    if (playback_.is(PlaybackJob::Kind::Announcement)) {
+        playback_.cancelled = true;
         tts_.cancel();
     } else {
         finish_local_announcement(false);
@@ -412,7 +419,7 @@ void AssistClient::run() {
                         remote_start_pending_ = true;
                         reset_audio();
                         cancel_local_announcement();
-                        if (direct_playing_) tts_.cancel();
+                        if (playback_.speech()) tts_.cancel();
                         if (protocol_.stop_running && !send_text(protocol_.cancel_stop())) transport_failed_.store(true);
                         if (protocol_.running && !send_text(protocol_.cancel_run())) transport_failed_.store(true);
                         retry_at_ = 0;
@@ -421,7 +428,7 @@ void AssistClient::run() {
                     }
                 } else if (result == AssistProtocol::Event::RemoteCancel) {
                     if (protocol_.command_active || remote_start_pending_ || strcmp(assist_state_, "starting") == 0 ||
-                        direct_playing_ || !local_announcement_token_.empty()) {
+                        playback_.speech() || !local_announcement_token_.empty()) {
                         const bool was_listening = protocol_.command_active && protocol_.streaming;
                         ESP_LOGI(TAG, "Cancelled by button");
                         cancel_command(true);
@@ -500,10 +507,8 @@ void AssistClient::run() {
                     if (!url.empty() && (cue_.playing || cue_.pending)) {
                         deferred_reply_ = url; // Finish the low end cue before starting a reply.
                         announcement_deadline_ = esp_timer_get_time() + 90000000;
-                    } else if (!url.empty() && tts_.start(url)) {
-                        direct_playing_ = true;
-                        direct_timed_out_ = false;
-                        announcement_deadline_ = esp_timer_get_time() + 90000000;
+                    } else if (!url.empty() &&
+                               start_playback(PlaybackJob::Kind::Reply, esp_timer_get_time() + 90000000, url)) {
                         ESP_LOGI(TAG, "Playing spoken reply on this device");
                     } else {
                         forward_to_player();
@@ -535,11 +540,11 @@ void AssistClient::run() {
                                  protocol_.continue_conversation ? "Agent expects an answer" : "Command unclear");
                     } else if (protocol_.unclear && was_followup) {
                         // No clear follow-up either: stay quiet and rearm the wake word.
-                        if (!direct_playing_ && deferred_reply_.empty() && !protocol_.announcement_pending) publish_state("idle");
+                        if (!playback_.speech() && deferred_reply_.empty() && !protocol_.announcement_pending) publish_state("idle");
                         reset_audio(!failed);
                         retry_at_ = std::max(retry_at_, esp_timer_get_time() + 250000);
                     } else {
-                        if (!direct_playing_ && deferred_reply_.empty() && !protocol_.announcement_pending)
+                        if (!playback_.speech() && deferred_reply_.empty() && !protocol_.announcement_pending)
                             publish_state(failed ? "error" : "idle");
                         reset_audio(!failed);
                         retry_at_ = std::max(retry_at_, esp_timer_get_time() + (failed ? 10000000 : 250000));
@@ -623,41 +628,42 @@ void AssistClient::run() {
             cancel_command(false);
             request_listening_cue(true);
         }
-        if (direct_playing_) {
+        if (playback_.active()) {
             const auto result = tts_.poll();
             if (result != TtsPlayer::None) {
-                direct_playing_ = false;
-                const bool startup = startup_playing_;
-                startup_playing_ = false;
-                const bool local = local_announcement_playing_;
-                const bool success = result == TtsPlayer::Ok && !direct_timed_out_ &&
-                                     (!local || !local_announcement_cancelled_);
-                // A fallback to the reply player is still coming, so this is not an error yet.
-                const bool falling_back = !startup && !local && !direct_timed_out_ && result == TtsPlayer::Unsupported &&
-                                          strlen(CONFIG_JOHAN2_HA_REPLY_PLAYER);
-                const bool cancelled = result == TtsPlayer::Cancelled && !direct_timed_out_;
-                if (!remote_start_pending_) publish_state(success || cancelled ? "idle" : falling_back ? "speaking" : "error");
-                if (startup) {
-                    ESP_LOGI(TAG, "Startup speech %s", success ? "played" : "failed or cancelled");
-                } else if (local) {
-                    finish_local_announcement(success);
+                const PlaybackJob completed = playback_;
+                playback_.clear();
+                if (!completed.speech()) {
+                    if (result != TtsPlayer::CueDone) ESP_LOGW(TAG, "Unexpected cue playback result: %d", result);
+                    cue_.finished(esp_timer_get_time());
+                    xQueueReset(audio_queue_);
                 } else {
-                    ESP_LOGI(TAG, "Direct reply %s %lld ms after audio ready", success ? "played" : cancelled ? "cancelled" : "failed",
-                             (long long)((now - speech_at_) / 1000));
-                    if (falling_back) forward_to_player();
+                    const bool startup = completed.is(PlaybackJob::Kind::Startup);
+                    const bool local = completed.is(PlaybackJob::Kind::Announcement);
+                    const bool success = result == TtsPlayer::Ok && !completed.timed_out && !completed.cancelled;
+                    // A fallback to the reply player is still coming, so this is not an error yet.
+                    const bool falling_back = completed.is(PlaybackJob::Kind::Reply) && !completed.timed_out &&
+                                              result == TtsPlayer::Unsupported && strlen(CONFIG_JOHAN2_HA_REPLY_PLAYER);
+                    const bool cancelled = result == TtsPlayer::Cancelled && !completed.timed_out;
+                    if (!remote_start_pending_) publish_state(success || cancelled ? "idle" : falling_back ? "speaking" : "error");
+                    if (startup) {
+                        ESP_LOGI(TAG, "Startup speech %s", success ? "played" : "failed or cancelled");
+                    } else if (local) {
+                        finish_local_announcement(success);
+                    } else {
+                        ESP_LOGI(TAG, "Direct reply %s %lld ms after audio ready", success ? "played" : cancelled ? "cancelled" : "failed",
+                                 (long long)((now - speech_at_) / 1000));
+                        if (falling_back) forward_to_player();
+                    }
+                    retry_at_ = std::max(retry_at_, now + (local ? 80000 : 1000000));
                 }
-                retry_at_ = std::max(retry_at_, now + (local ? 80000 : 1000000));
-            } else if (!direct_timed_out_ && now >= announcement_deadline_) {
+            } else if (playback_.speech() && !playback_.timed_out && now >= playback_.deadline) {
                 // Keep ownership of the shared task until it reports completion.
-                direct_timed_out_ = true;
+                playback_.timed_out = true;
                 tts_.cancel();
                 ESP_LOGW(TAG, "Direct playback timed out");
                 publish_state("error");
             }
-        }
-        if (cue_.playing && tts_.poll() == TtsPlayer::CueDone) {
-            cue_.finished(esp_timer_get_time());
-            xQueueReset(audio_queue_);
         }
         if (cue_.pending && !cue_.playing) {
             if (!cue_.pending_end && !wake_handoff_ && (!protocol_.command_active || !protocol_.streaming)) {
@@ -672,37 +678,33 @@ void AssistClient::run() {
                     retry_at_ = now + 1000000;
                     publish_state("error");
                 }
-            } else if (now >= cue_.not_before && !direct_playing_ && tts_.start_listening_cue(cue_.pending_end)) {
+            } else if (now >= cue_.not_before &&
+                       start_playback(cue_.pending_end ? PlaybackJob::Kind::EndCue : PlaybackJob::Kind::StartCue, 0)) {
                 cue_.started();
                 ESP_LOGI(TAG, "Listening %s cue started", cue_.playing_end ? "end" : "start");
             }
         }
         if (!deferred_reply_.empty() && !cue_.playing && !cue_.pending) {
-            if (tts_.start(deferred_reply_)) {
+            if (start_playback(PlaybackJob::Kind::Reply, now + 90000000, deferred_reply_)) {
                 deferred_reply_.clear();
-                direct_playing_ = true;
-                direct_timed_out_ = false;
-                announcement_deadline_ = now + 90000000;
                 ESP_LOGI(TAG, "Playing spoken reply after listening end cue");
             } else if (now >= announcement_deadline_) {
                 deferred_reply_.clear();
                 forward_to_player();
             }
         }
-        if (!local_announcement_token_.empty() && !local_announcement_playing_) {
+        if (!local_announcement_token_.empty() && !playback_.is(PlaybackJob::Kind::Announcement)) {
             if (now >= local_announcement_deadline_) {
                 ESP_LOGW(TAG, "Local announcement expired while waiting for voice playback");
                 finish_local_announcement(false);
             } else if (!protocol_.command_active && !protocol_.announcement_pending && !remote_start_pending_ && !wake_handoff_ &&
-                       !direct_playing_ && deferred_reply_.empty() && !cue_.blocked(now)) {
+                       !playback_.speech() && deferred_reply_.empty() && !cue_.blocked(now)) {
                 // Stop wake monitoring, not the Sendspin stream or its music queue.
                 if (protocol_.running && !send_text(protocol_.cancel_run())) transport_failed_.store(true);
                 if (protocol_.stop_running && !send_text(protocol_.cancel_stop())) transport_failed_.store(true);
                 reset_audio();
-                if (!transport_failed_.load() && tts_.start(local_announcement_url_)) {
-                    direct_playing_ = local_announcement_playing_ = true;
-                    direct_timed_out_ = local_announcement_cancelled_ = false;
-                    announcement_deadline_ = local_announcement_deadline_;
+                if (!transport_failed_.load() &&
+                    start_playback(PlaybackJob::Kind::Announcement, local_announcement_deadline_, local_announcement_url_)) {
                     report_local_announcement(local_announcement_token_, "playing");
                     publish_state("speaking");
                     ESP_LOGI(TAG, "Playing local announcement over music");
@@ -714,16 +716,14 @@ void AssistClient::run() {
                 startup_url_.clear();
                 ESP_LOGW(TAG, "Startup speech expired while waiting for playback");
             } else if (protocol_.authenticated && !protocol_.command_active && !protocol_.announcement_pending &&
-                       !remote_start_pending_ && !wake_handoff_ && !direct_playing_ &&
+                       !remote_start_pending_ && !wake_handoff_ && !playback_.speech() &&
                        local_announcement_token_.empty() && deferred_reply_.empty() && !cue_.blocked(now)) {
                 if (protocol_.running && !send_text(protocol_.cancel_run())) transport_failed_.store(true);
                 if (protocol_.stop_running && !send_text(protocol_.cancel_stop())) transport_failed_.store(true);
                 reset_audio();
-                if (!transport_failed_.load() && tts_.start(startup_url_)) {
+                if (!transport_failed_.load() &&
+                    start_playback(PlaybackJob::Kind::Startup, now + 30000000, startup_url_)) {
                     startup_url_.clear();
-                    startup_playing_ = direct_playing_ = true;
-                    direct_timed_out_ = false;
-                    announcement_deadline_ = now + 30000000;
                     publish_state("speaking");
                 }
             }
@@ -731,7 +731,7 @@ void AssistClient::run() {
         // Keep a short "stop" listener alive while the answer is processed or spoken.
         const bool busy = kStopListener && protocol_.authenticated && !protocol_.announcement_pending &&
                           ((protocol_.running && !protocol_.streaming && strcmp(assist_state_, "processing") == 0) ||
-                           (direct_playing_ && !local_announcement_playing_));
+                           (playback_.speech() && !playback_.is(PlaybackJob::Kind::Announcement)));
         if (busy && !protocol_.stop_running && now >= stop_retry_at_) {
             stop_retry_at_ = now + 300000;
             if (!send_text(protocol_.begin_stop(CONFIG_JOHAN2_HA_PIPELINE))) transport_failed_.store(true);
@@ -746,7 +746,7 @@ void AssistClient::run() {
             true;
 #endif
         if (voice_allowed && protocol_.authenticated && !protocol_.running && !protocol_.announcement_pending &&
-            !direct_playing_ && (local_announcement_token_.empty() || remote_start_pending_ || wake_handoff_) && deferred_reply_.empty() &&
+            !playback_.speech() && (local_announcement_token_.empty() || remote_start_pending_ || wake_handoff_) && deferred_reply_.empty() &&
             (!cue_.blocked(now) || wake_handoff_) && now >= retry_at_) {
             // The wake handoff must initialize STT before the readiness cue ends.
             // Its audio/cue state was already reset when the wake run was cancelled.
