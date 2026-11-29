@@ -177,6 +177,10 @@ void AssistClient::cancel_command(bool stop_playback) {
 }
 
 void AssistClient::reset_audio(bool preserve_end_cue) {
+#if CONFIG_JOHAN2_COMMAND_ENDPOINT
+    endpoint_.reset();
+    endpoint_run_ = -1;
+#endif
     cue_.cancel(preserve_end_cue);
     if (cue_.playing && (!preserve_end_cue || !cue_.playing_end)) tts_.cancel();
     if (!preserve_end_cue) deferred_reply_.clear();
@@ -300,6 +304,34 @@ bool AssistClient::send_audio(const int16_t* samples, size_t count) {
     return sent == length;
 }
 
+bool AssistClient::send_capture_audio(const int16_t* samples, size_t count) {
+    if (!send_audio(samples, count)) return false;
+#if CONFIG_JOHAN2_COMMAND_ENDPOINT
+    if (protocol_.command_audio_active() && strcmp(assist_state_, "listening") == 0) {
+        if (endpoint_run_ != protocol_.run_id) {
+            endpoint_.reset();
+            endpoint_run_ = protocol_.run_id;
+        }
+        if (endpoint_.feed(samples, count, protocol_.speech_started)) {
+            // A handler-only binary frame ends audio, but keeps the pipeline subscribed.
+            if (!send_audio(nullptr, 0)) return false;
+            if (!protocol_.finish_command_audio()) {
+                ESP_LOGE(TAG, "Cannot finish command audio: routing state changed");
+                return false;
+            }
+            accepting_.store(protocol_.any_streaming());
+            command_active_.store(protocol_.music_muted);
+            xQueueReset(audio_queue_);
+            request_listening_cue(true);
+            run_deadline_ = esp_timer_get_time() + 120000000;
+            publish_state("processing");
+            ESP_LOGI(TAG, "Command audio ended: 2000 ms below 50%% of maximum 100 ms RMS");
+        }
+    }
+#endif
+    return true;
+}
+
 #if CONFIG_JOHAN2_WAKE_VAD
 static bool wake_speech(void* context, int16_t* frame) {
     return vad_process(static_cast<vad_handle_t>(context), frame, 16000, 10) == VAD_SPEECH;
@@ -326,6 +358,7 @@ void AssistClient::run() {
             // Must be called outside the WebSocket callback/task.
             esp_websocket_client_stop(socket_);
             protocol_.reset();
+            audio_->set_intercom_armed(false);
             remote_start_pending_ = followup_ = wake_handoff_ = false;
             followup_deadline_ = 0;
             Message stale;
@@ -339,6 +372,7 @@ void AssistClient::run() {
                 cancel_local_announcement();
                 reset_audio();
                 protocol_.reset();
+                audio_->set_intercom_armed(false);
                 remote_start_pending_ = followup_ = wake_handoff_ = false;
                 followup_deadline_ = 0;
                 publish_state("offline");
@@ -346,7 +380,10 @@ void AssistClient::run() {
             } else if (message.text) {
                 const bool was_streaming = protocol_.any_streaming();
                 const bool was_command_capture = protocol_.command_active && protocol_.streaming;
+                const bool was_intercom_armed = protocol_.intercom_armed;
                 const auto result = protocol_.receive(message.text);
+                if (was_intercom_armed != protocol_.intercom_armed)
+                    audio_->set_intercom_armed(protocol_.intercom_armed);
                 free(message.text);
                 if (protocol_.last_event() == "run-start" && !followup_ &&
                     strcmp(assist_state_, "starting") != 0)
@@ -372,6 +409,8 @@ void AssistClient::run() {
                     retry_at_ = 0;
                     wifi_report_at_ = 0;
                     diagnostics_report_at_ = 0;
+                    if (CONFIG_JOHAN2_SENDSPIN_PAIRING_CODE[0] && !send_text(protocol_.subscribe_intercom()))
+                        ESP_LOGW(TAG, "Could not subscribe to the intercom control");
                     if (kDirectReplies && !send_text(protocol_.subscribe_announcements())) transport_failed_.store(true);
 #ifdef CONFIG_JOHAN2_HOMEDASH_SYNC
                     if (!send_text(protocol_.subscribe_control())) transport_failed_.store(true);
@@ -794,7 +833,7 @@ void AssistClient::run() {
                 wake_gating_ = false;
             }
 #endif
-            if (!send_audio(block.samples, block.count)) {
+            if (!send_capture_audio(block.samples, block.count)) {
                 transport_failed_.store(true);
                 break;
             }

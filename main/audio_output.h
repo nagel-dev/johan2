@@ -9,15 +9,17 @@
 #include "freertos/timers.h"
 #include "nvs.h"
 #include "sendspin/player_role.h"
+#include "sendspin/source_role.h"
 #include "driver/rmt_tx.h"
 #include "music_light.h"
 
 class AssistClient;
 
-class AudioOutput : public sendspin::PlayerRoleListener {
+class AudioOutput : public sendspin::PlayerRoleListener, private sendspin::SourceRoleListener {
 public:
-    void init(sendspin::PlayerRole& player, AssistClient* assist = nullptr);
+    void init(sendspin::PlayerRole& player, AssistClient* assist, sendspin::SourceRole* source);
     void poll();
+    void set_intercom_armed(bool armed);
     size_t on_audio_write(uint8_t* data, size_t length, uint32_t timeout_ms) override;
     void on_stream_start() override;
     void on_stream_end() override;
@@ -93,6 +95,11 @@ private:
     static void microphone_task(void* context);
     i2s_chan_handle_t mic_rx_{nullptr};
     int64_t led_next_us_{0};
+    void on_streaming_started() override;
+    void on_streaming_stopped() override;
+    std::atomic<int64_t> intercom_deadline_us_{0};
+    std::atomic<bool> source_streaming_{false};
+    sendspin::SourceRole* source_{nullptr};
     AssistClient* assist_{nullptr};
     sendspin::PlayerRole* player_{nullptr};
     nvs_handle_t volume_nvs_{};

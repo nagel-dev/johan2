@@ -9,6 +9,7 @@ class AssistProtocol {
 public:
     enum class Event { None, Authenticate, Ready, Wake, Listening, Processing, RemoteStart, RemoteCancel, OwnerChanged, SyncError, WifiError, DiagnosticsError, LocalAnnouncement, LocalAnnouncementStop, LocalAnnouncementError, Transcript, SpeechReady, StartupSpeechReady, StartupSpeechFailed, StopTranscript, PlaybackAccepted, PlaybackFailed, Silent, Finished, Error, AuthInvalid };
     bool end_cue_enabled = true; // HA helper controls only the end cue; starts always beep.
+    bool intercom_armed = false; // Initial snapshots never re-arm the microphone.
     bool owns_voice = false; // Fail closed until HA grants this device voice ownership.
     bool authenticated = false;
     bool running = false;
@@ -30,6 +31,14 @@ public:
     bool any_streaming() const { return streaming || stop_streaming; }
     uint8_t active_handler() const { return stop_streaming ? stop_handler : handler; }
     bool gate_wake_audio() const { return streaming && awaiting_wake_ && !stop_streaming; }
+    bool command_audio_active() const {
+        return running && streaming && command_active && !awaiting_wake_ && !stop_streaming;
+    }
+    bool finish_command_audio() {
+        if (!command_audio_active() || !speech_started) return false;
+        streaming = music_muted = false;
+        return true;
+    }
 
     void reset() {
         awaiting_wake_ = false;
@@ -49,6 +58,8 @@ public:
         local_token_.clear();
         last_local_url_.clear();
         owns_voice = false;
+        intercom_armed = false;
+        intercom_id_ = 0;
         last_start_.clear();
         last_cancel_.clear();
         announcement_pending = false;
@@ -141,6 +152,13 @@ public:
         return result;
     }
     const std::string& error_code() const { return error_code_; }
+    std::string subscribe_intercom() {
+        JsonDocument doc;
+        doc["id"] = intercom_id_ = ++next_id_;
+        doc["type"] = "subscribe_entities";
+        doc["entity_ids"].to<JsonArray>().add("input_boolean.johan2_intercom");
+        return serialize(doc);
+    }
     std::string subscribe_control() {
         JsonDocument doc;
         doc["id"] = control_id_ = ++next_id_;
@@ -289,6 +307,13 @@ public:
             ((control_id_ && (doc["id"] | -1) == control_id_) ||
              (state_id_ && (doc["id"] | -1) == state_id_) ||
              (heartbeat_id_ && (doc["id"] | -1) == heartbeat_id_))) return Event::SyncError;
+        if (authenticated && intercom_id_ && type == "event" && (doc["id"] | -1) == intercom_id_) {
+            const auto state = doc["event"]["c"]["input_boolean.johan2_intercom"]["+"]["s"];
+            if (state.is<const char*>()) intercom_armed = strcmp(state.as<const char*>(), "on") == 0;
+            for (JsonVariantConst removed : doc["event"]["r"].as<JsonArrayConst>())
+                if (removed.as<std::string>() == "input_boolean.johan2_intercom") intercom_armed = false;
+            return Event::None;
+        }
         if (authenticated && control_id_ && type == "event" && (doc["id"] | -1) == control_id_) {
             // Initial/restored snapshots seed timestamps but never replay button presses.
             const auto added = doc["event"]["a"];
@@ -490,6 +515,7 @@ private:
     int diagnostics_id_ = 0;
     int local_subscription_id_ = 0, local_status_id_ = 0;
     std::string local_url_, local_token_, last_local_url_;
+    int intercom_id_ = 0;
     std::string last_start_, last_cancel_;
     static bool pressed(JsonVariantConst state, std::string& previous) {
         if (!state.is<const char*>()) return false;

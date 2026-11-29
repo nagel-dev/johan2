@@ -6,8 +6,15 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 7.4.3
+  esphome/libsodium:
+    component_hash: 39bee6f58d2d7fb8f2d30e04133afe60d0b642792196d36cde3a6dd07738fb08
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.10021.12
   esphome/micro-flac:
-    component_hash: a06a472806f8bd7c77bf0329119806bdabfa0101686971f3553b8d90b1002444
+    component_hash: 51634b3ce121ea6810b87ae2cc64d596ec99a3b560038e78980553ff43dbfa9a
     dependencies:
     - name: idf
       require: private
@@ -15,17 +22,18 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 0.3.0
-  esphome/micro-opus:
-    component_hash: c4cec51b6e45b9b660bf8725a10c65f46485ff8b37ff664e4da3fd738301c71e
+    version: 0.3.2
+  esphome/noise-c:
+    component_hash: 12dcc72a8ca1ba82f703aaba07dcddeab6037135a7fa7e73e99af80efd6e565f
     dependencies:
-    - name: idf
+    - name: esphome/libsodium
+      registry_url: https://components.espressif.com
       require: private
-      version: '>=4.4'
+      version: 1.10021.12
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 0.4.1
+    version: 0.1.31
   espressif/cjson:
     component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
     dependencies:
@@ -113,27 +121,29 @@ dependencies:
       type: idf
     version: 6.0.1
   sendspin-cpp:
-    component_hash: ad2ee90dc39f11803b78e167a7e6dc6befb003ed9d95a5f04ddbc1a6cc836970
+    component_hash: 818a62a5fc1d94a01d921b5b70262f8eed8fc8e7a413ffbe5ddec1442f97cc70
     dependencies:
     - name: idf
-      version: '>=5.5'
+      version: '>=5.5.2'
     - name: espressif/esp_websocket_client
-      version: '>=1.0.0'
+      version: '>=1.6.1'
     - name: bblanchon/arduinojson
       version: '>=7.4.2'
+    - name: esphome/noise-c
+      version: '>=0.1.13'
     - name: esphome/micro-flac
       rules:
       - if: $CONFIG{SENDSPIN_ENABLE_PLAYER} == True
       version: '>=0.1.1'
     - name: esphome/micro-opus
       rules:
-      - if: $CONFIG{SENDSPIN_ENABLE_PLAYER} == True
+      - if: ($CONFIG{SENDSPIN_ENABLE_PLAYER} == True || $CONFIG{SENDSPIN_ENABLE_SOURCE} == True) && $CONFIG{SENDSPIN_ENABLE_OPUS} == True
       version: '>=0.3.5'
     source:
       git: https://github.com/Sendspin/sendspin-cpp.git
       path: .
       type: git
-    version: 9331ace6428979982c934384702d289958ca125e
+    version: b95cf854a784ed308b1f8fe9697f414b02768ddd
 direct_dependencies:
 - bblanchon/arduinojson
 - espressif/esp-sr
@@ -142,6 +152,6 @@ direct_dependencies:
 - espressif/mdns
 - idf
 - sendspin-cpp
-manifest_hash: e5e0f42c7f7a702f85920cce19c1e801e8a643fbb8574b3fcb1c8ec548f0caea
+manifest_hash: e8898fde46270f10ae53e28115b8affcd085f860145cf41434676d1149bb1b9f
 target: esp32s3
 version: 3.0.0

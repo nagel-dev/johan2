@@ -8,11 +8,19 @@ menu "Johan2 Player Configuration"
     config JOHAN2_PLAYER_NAME
         string "Name shown in Music Assistant"
         default "Johan2 AUX"
+    config JOHAN2_SENDSPIN_PAIRING_CODE
+        string "Private eight-digit Sendspin pairing code for the microphone"
+        default ""
+        help
+            Enter a randomly chosen eight-digit code in the local sdkconfig.
+            With a code, the microphone is offered to paired controllers and
+            code pairing is accepted during the first three minutes after boot.
+            A blank value enables playback without pairing and omits the source.
     config JOHAN2_SERVER_URL
         string "Optional Sendspin WebSocket URL (blank for discovery)"
         default ""
         help
-            Optional ws://HOST:8928/sendspin URL. Normally Music Assistant
+            Optional ws://HOST:8927/sendspin URL. Normally Music Assistant
             discovers this player through mDNS and connects to it.
     config JOHAN2_I2S_BCLK
         int "PCM5102A BCLK GPIO"
@@ -101,6 +109,14 @@ menu "Johan2 Player Configuration"
             stop listener remain continuous. Disabled by default so quiet wake
             words cannot be rejected by an additional local speech detector.
             Full streaming uses about 32 kB/s of PCM on the LAN.
+    config JOHAN2_COMMAND_ENDPOINT
+        bool "Trial: finish command after two seconds below half maximum RMS"
+        default n
+        help
+            Uses 100 ms windows of the post-cue Assist microphone input.
+            After HA reports speech start, two continuous seconds below half
+            the maximum window RMS end audio without cancelling the pipeline.
+            Loud background peaks or softer speech may end a command early.
     config JOHAN2_HOMEDASH_SYNC
         bool "Synchronize Assist state and remote wake via Home Assistant"
         default n

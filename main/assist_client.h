@@ -9,6 +9,9 @@
 #include <cstdint>
 #include <string>
 #include "assist_protocol.h"
+#if CONFIG_JOHAN2_COMMAND_ENDPOINT
+#include "command_endpoint.h"
+#endif
 #include "tts_player.h"
 #include "listening_cue.h"
 #include "playback_job.h"
@@ -33,6 +36,7 @@ private:
     void run();
     bool send_text(const std::string& text);
     bool send_audio(const int16_t* samples, size_t count);
+    bool send_capture_audio(const int16_t* samples, size_t count);
     void reset_audio(bool preserve_end_cue = false);
     void forward_to_player();
     void cancel_command(bool stop_playback);
@@ -59,6 +63,10 @@ private:
     QueueHandle_t messages_{nullptr};
     esp_websocket_client_handle_t socket_{nullptr};
     AssistProtocol protocol_;
+#if CONFIG_JOHAN2_COMMAND_ENDPOINT
+    CommandEndpoint endpoint_;
+    int endpoint_run_{-1};
+#endif
     std::atomic<bool> accepting_{false};
     std::atomic<bool> command_active_{false};
     std::atomic<bool> transport_failed_{false};

@@ -27,7 +27,11 @@ static_assert(CONFIG_JOHAN2_I2S_BCLK != CONFIG_JOHAN2_I2S_LRCK &&
               CONFIG_JOHAN2_I2S_BCLK != CONFIG_JOHAN2_I2S_DOUT &&
               CONFIG_JOHAN2_I2S_LRCK != CONFIG_JOHAN2_I2S_DOUT, "I2S pins must differ");
 
-void AudioOutput::init(sendspin::PlayerRole& player, AssistClient* assist) {
+void AudioOutput::init(sendspin::PlayerRole& player, AssistClient* assist, sendspin::SourceRole* source) {
+    source_ = source;
+#if CONFIG_SENDSPIN_ENABLE_SOURCE
+    if (source_) source_->set_listener(this);
+#endif
     assist_ = assist;
     player_ = &player;
     ESP_ERROR_CHECK(nvs_open("sendspin", NVS_READWRITE, &volume_nvs_));
@@ -506,6 +510,18 @@ size_t AudioOutput::on_audio_write(uint8_t* data, size_t length, uint32_t timeou
     return written;
 }
 
+void AudioOutput::set_intercom_armed(bool armed) {
+    intercom_deadline_us_.store(armed ? esp_timer_get_time() + 20000000 : 0);
+}
+
+void AudioOutput::on_streaming_started() {
+    source_streaming_.store(true);
+}
+
+void AudioOutput::on_streaming_stopped() {
+    source_streaming_.store(false);
+}
+
 void AudioOutput::microphone_task(void* context) {
     auto& self = *static_cast<AudioOutput*>(context);
 #if CONFIG_JOHAN2_MIC_AEC
@@ -618,6 +634,12 @@ void AudioOutput::microphone_task(void* context) {
             for (size_t offset = 0; offset < count; offset += AssistClient::SAMPLES)
                 self.assist_->submit(pcm + offset, std::min(AssistClient::SAMPLES, count - offset));
         }
+#if CONFIG_SENDSPIN_ENABLE_SOURCE
+        if (self.source_ && self.source_streaming_.load() &&
+            esp_timer_get_time() < self.intercom_deadline_us_.load()) {
+            self.source_->write_audio(reinterpret_cast<const uint8_t*>(pcm), count * sizeof(pcm[0]), 0);
+        }
+#endif
         // INMP441 supplies signed 24-bit samples in the high bits of each 32-bit slot.
         // Remove DC before measuring RMS, so a static offset cannot light the LED.
         int64_t sum = 0;

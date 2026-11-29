@@ -1,5 +1,43 @@
 # Changes
 
+## 2026-11-29 (automatic connection and command endpoint)
+
+- Document the existing outbound Sendspin connection for networks without mDNS
+  discovery. Keep the server URL, Wi-Fi, pairing and HA credentials in ignored
+  local configuration. The installed device connects to Music Assistant on
+  TCP/8927; its inbound discovery path and existing players were preserved.
+- Allow 16 lwIP sockets by default for concurrent Assist, Sendspin and reply
+  downloads. Existing saved configurations must set this explicitly. Corrected
+  the installed device's local reply-player setting separately; no installation-
+  specific entity ID is committed as a default.
+- Add the default-off `JOHAN2_COMMAND_ENDPOINT` trial: after HA reports speech
+  start, finish command audio after 20 consecutive 100 ms RMS windows strictly
+  below half the highest command-window RMS. Preserve the HA subscription for
+  transcript, intent and TTS. Exclude wake-tail/cue audio and separate stop
+  capture; reset the detector per run and use existing transport recovery.
+- Sanitized host endpoint, protocol, handoff, cue and playback tests and the
+  ESP-IDF 6.0.1 build passed. With separate permission, flashed only the app on
+  the device and verified its hash without erasing NVS. HA and Music Assistant
+  reconnected. The user reports the soft-TV trial works; the bounded passive
+  log did not capture the spoken command or a local endpoint event, so the
+  precise live two-second trigger remains unconfirmed. This is endpoint
+  detection, not television-speech removal.
+
+## 2026-11-29 (Johan2 intercom)
+
+- Upgrade the pinned Sendspin library to v0.9.5 and persist the encrypted device
+  identity and pairing in NVS. Add an optional paired Sendspin microphone
+  source using the existing Assist PCM, gated by a fresh Home Assistant hold,
+  the server’s capture state and a local time limit.
+- Home Assistant package deployment and RODRET push-to-talk on the Mac player
+  remain pending. The unfinished local package is not included in this commit.
+  Keep existing Assist button automations separate.
+- Host protocol regression tests and the ESP-IDF build passed. Flashed only
+  the application partition on Johan2, verified the image hash and confirmed
+  the device rejoined Thuis-IoT. Home Assistant sees the paired player as
+  `media_player.johan2_aux_2` with the Sendspin Source listed. Installing the
+  HA package and testing RODRET and playback on the Mac are pending.
+
 ## 2026-11-27 (Wi-Fi configuration deployment)
 
 - Rebuilt with the updated Wi-Fi settings from ignored local `sdkconfig` and flashed the connected ESP32-S3 over USB. All three written image hashes verified; no credentials were recorded in tracked files.

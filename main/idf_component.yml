@@ -2,7 +2,7 @@ dependencies:
   idf: ">=6.0.1,<6.1"
   sendspin-cpp:
     git: https://github.com/Sendspin/sendspin-cpp.git
-    version: 9331ace6428979982c934384702d289958ca125e
+    version: b95cf854a784ed308b1f8fe9697f414b02768ddd
   espressif/mdns: "^1.11.0"
   espressif/esp_websocket_client: "1.8.0"
   bblanchon/arduinojson: "7.4.3"

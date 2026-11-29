@@ -50,8 +50,33 @@ static void service_calls() {
     assert(p.receive(R"({"id":8,"type":"result","success":false})") == Event::None);
 }
 
+static void intercom_control() {
+    AssistProtocol p;
+    p.receive(R"({"type":"auth_ok"})");
+    JsonDocument request;
+    assert(!deserializeJson(request, p.subscribe_intercom()));
+    assert(request["type"] == "subscribe_entities");
+    assert(request["entity_ids"][0] == "input_boolean.johan2_intercom");
+    p.receive(R"({"id":1,"type":"event","event":{"a":{"input_boolean.johan2_intercom":{"s":"on"}}}})");
+    assert(!p.intercom_armed);
+    p.receive(R"({"id":1,"type":"event","event":{"c":{"input_boolean.johan2_intercom":{"+":{"s":"on"}}}}})");
+    assert(p.intercom_armed);
+    p.receive(R"({"id":1,"type":"event","event":{"c":{"input_boolean.johan2_intercom":{"+":{"s":"off"}}}}})");
+    assert(!p.intercom_armed);
+    p.receive(R"({"id":1,"type":"event","event":{"c":{"input_boolean.johan2_intercom":{"+":{"s":"on"}}}}})");
+    assert(p.intercom_armed);
+    p.receive(R"({"id":1,"type":"event","event":{"r":["input_boolean.johan2_intercom"]}})");
+    assert(!p.intercom_armed);
+    p.receive(R"({"id":1,"type":"event","event":{"c":{"input_boolean.johan2_intercom":{"+":{"s":"on"}}}}})");
+    p.reset();
+    assert(!p.intercom_armed);
+    p.receive(R"({"id":1,"type":"event","event":{"c":{"input_boolean.johan2_intercom":{"+":{"s":"on"}}}}})");
+    assert(!p.intercom_armed);
+}
+
 int main() {
     service_calls();
+    intercom_control();
     AssistProtocol p;
     AssistProtocol startup;
     JsonDocument startup_request;

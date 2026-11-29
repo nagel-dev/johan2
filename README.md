@@ -77,32 +77,42 @@ Wi-Fi with menuconfig instead. HomeDash files are never modified.
 
 ## Music Assistant
 
-1. Connect the ESP32 to a Wi-Fi network that can communicate with Music Assistant.
-   Guest networks often isolate clients or block multicast discovery.
-2. Ensure Music Assistant's Sendspin player provider is enabled.
-3. Flash and watch the serial monitor for an IP address,
-   `Firmware 0.2.2; Sendspin v0.8.0 legacy transport`, and `Player ready`.
-4. Look for **Johan2 AUX** in Music Assistant's players. Select it and play music
-   from your existing Spotify integration. If Music Assistant requests approval,
-   allow legacy/unencrypted clients in the Sendspin provider settings. Start with the amplifier volume low.
+The firmware uses [sendspin-cpp v0.9.5](https://github.com/Sendspin/sendspin-cpp/releases/tag/v0.9.5)
+with the encrypted Sendspin 1.0 release-candidate transport. Music Assistant
+2.10.14 includes a compatible protocol implementation and the source provider.
+The device advertises `_sendspin._tcp` on TCP 8928. On separate networks, enter
+its IP in Music Assistant’s Sendspin provider under manual discovery. The
+optional outbound client URL uses `ws://MUSIC_ASSISTANT_IP:8927/sendspin`.
 
-The player advertises `_sendspin._tcp`, port **8928**, path `/sendspin`.
-Allow mDNS (UDP 5353) and TCP 8928 between Music Assistant and the player.
-If discovery is unavailable but direct connectivity works, set the optional
-WebSocket URL to `ws://MUSIC_ASSISTANT_IP:8928/sendspin`. This is the Sendspin
-port, not the Music Assistant web interface port.
+For automatic connection across subnets, set `JOHAN2_SERVER_URL` in ignored
+local configuration to that Music Assistant URL. The existing client retries
+after disconnection; no mDNS repeater is needed for this path. Permit only the
+required device-to-server TCP/8927 connection and replies in your network
+policy. Keep existing players and manual discovery until reconnect and actual
+playback are verified.
 
-The firmware uses official [sendspin-cpp v0.8.0](https://github.com/Sendspin/sendspin-cpp/releases/tag/v0.8.0),
-pinned to commit `9331ace6428979982c934384702d289958ca125e`, plus a committed
-component lockfile. It uses the legacy unencrypted protocol for stable Music
-Assistant 2.10.x, including 2.10.6. Enable legacy/unencrypted client support in
-the Music Assistant Sendspin provider if disabled. There is no pairing or
-transport authentication in this firmware version; use your trusted internal LAN.
+In music-only builds, Johan2 offers the player role with unpaired access. For
+the intercom, enable the source role in the build and set a randomly chosen
+eight-digit `JOHAN2_SENDSPIN_PAIRING_CODE` in the private local sdkconfig.
+Connect from Music Assistant using the code in **Start setup** within three
+minutes of rebooting. This build requires pairing for playback and input.
+The encrypted transport derives the player ID from a key stored in NVS. If
+migrating from the legacy MAC-derived identity, check automations and restore
+their player entity ID if Home Assistant registers a new one. Erasing flash
+would discard the stored key and pairing records.
 
-The player ID is derived from the board MAC and survives reboots. Last-server
-preference and static output delay are stored in NVS. The legacy client does not
-use old pairing records; Music Assistant may show a new player entry after an
-upgrade. No flash erase is needed.
+### RODRET intercom to a Mac
+
+The firmware supports the paired microphone source, but the corresponding
+Home Assistant package is an unfinished local draft and is not included here.
+RODRET hold/release operation and playback on the Mac are not verified. Deploy
+and review a separate HA integration before using this path; preserve existing
+Assist button actions and arrange a bounded release timeout.
+
+Sendspin receives the mono, 16 kHz PCM blocks already processed for Assist.
+The firmware forwards them only while the paired server requests capture and
+Home Assistant has signalled a fresh hold. An initial helper snapshot can
+never start capture. Keep the pairing code in local configuration.
 
 ## Implementation and limits
 
@@ -245,6 +255,23 @@ optional `JOHAN2_WAKE_VAD` bandwidth-saving gate retains its 500 ms pre-roll and
 one-second tail, but can reject quiet speech and is disabled by default. Existing
 local configurations must disable it explicitly to use this baseline.
 
+The optional `JOHAN2_COMMAND_ENDPOINT` trial finishes command audio after two
+continuous seconds below half the maximum 100 ms RMS window measured for that
+command. The maximum includes post-cue audio before HA's potentially delayed
+speech-start notification, but the two-second interval starts only after
+`stt-vad-start`. Wake-tail and cue audio are excluded; wake monitoring and the
+separate stop listener are unchanged. Normal audio EOF keeps the HA command
+subscribed for its transcript, intent and reply; it does not cancel the run.
+The existing HA detector can still finish earlier.
+
+This is **endpoint detection, not television-speech filtering**. A loud
+background peak or a long pause can cut off quieter words; background speech
+above the threshold can keep recording. The trial is disabled by default.
+Enable it explicitly in ignored local configuration to reproduce the device
+trial. Socket defaults allow 16 concurrent connections; saved configurations
+must also set `CONFIG_LWIP_MAX_SOCKETS=16` explicitly. For reply fallback, select
+the actual active HA player entity, not a disabled historical player.
+
 Command listening always requests a short local start beep (80 ms, 1200 Hz).
 A lower 600 Hz end beep is controlled by `JOHAN2_LISTENING_CUE` and plays when
 command capture ends, including cancellation and follow-up silence timeout.
@@ -286,6 +313,10 @@ c++ -std=c++17 -Wall -Wextra -Werror -I main \
 /tmp/johan2-assist-protocol-test
 python3 tests/assist_handoff_test.py
 python3 tests/assist_playback_test.py
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I main \
+  tests/command_endpoint_test.cpp -o /tmp/johan2-command-endpoint-test
+/tmp/johan2-command-endpoint-test
+python3 tests/command_endpoint_test.py
 c++ -std=c++17 -Wall -Wextra -Werror -I main \
   -I managed_components/bblanchon__arduinojson/src \
   tests/announcement_protocol_test.cpp -o /tmp/johan2-announcement-protocol-test
