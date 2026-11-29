@@ -22,6 +22,10 @@
   log did not capture the spoken command or a local endpoint event, so the
   precise live two-second trigger remains unconfirmed. This is endpoint
   detection, not television-speech removal.
+- At the user's request, enabled `JOHAN2_COMMAND_ENDPOINT` in the ignored local
+  `sdkconfig`. The firmware build and focused command-endpoint test pass; this
+  version ends command audio after two seconds below half the peak 100 ms RMS
+  window. Physical behavior still needs a listening test.
 
 ## 2026-11-29 (Johan2 intercom)
 
