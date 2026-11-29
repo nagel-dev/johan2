@@ -1,5 +1,10 @@
 # Changes
 
+## 2026-11-27 (Wi-Fi configuration deployment)
+
+- Rebuilt with the updated Wi-Fi settings from ignored local `sdkconfig` and flashed the connected ESP32-S3 over USB. All three written image hashes verified; no credentials were recorded in tracked files.
+- A filtered 40-second serial observation confirmed a Wi-Fi connection, with no disconnect or panic observed. Physical playback has not been verified.
+
 ## 2026-11-01 (quieter microphone LED)
 
 - Bound idle microphone band levels by the overall activity above the ambient-noise threshold, so isolated frequency peaks cannot light the LED when the overall sound is below that threshold. Microphone and Assist audio are unchanged; physical LED behaviour still needs verification.
