@@ -637,7 +637,10 @@ void AudioOutput::microphone_task(void* context) {
 #if CONFIG_SENDSPIN_ENABLE_SOURCE
         if (self.source_ && self.source_streaming_.load() &&
             esp_timer_get_time() < self.intercom_deadline_us_.load()) {
-            self.source_->write_audio(reinterpret_cast<const uint8_t*>(pcm), count * sizeof(pcm[0]), 0);
+            static int16_t intercom_pcm[capture_size];
+            for (size_t i = 0; i < count; ++i)
+                intercom_pcm[i] = audio_mix::amplify(pcm[i], CONFIG_JOHAN2_INTERCOM_GAIN);
+            self.source_->write_audio(reinterpret_cast<const uint8_t*>(intercom_pcm), count * sizeof(intercom_pcm[0]), 0);
         }
 #endif
         // INMP441 supplies signed 24-bit samples in the high bits of each 32-bit slot.

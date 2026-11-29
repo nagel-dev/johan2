@@ -37,6 +37,26 @@
   the device rejoined Thuis-IoT. Home Assistant sees the paired player as
   `media_player.johan2_aux_2` with the Sendspin Source listed. Installing the
   HA package and testing RODRET and playback on the Mac are pending.
+- Restored `ha/packages/johan2_intercom.yaml` from the deployed HA package and
+  delayed `media_stop` by 3 s after release, so the AirPlay buffer drains and
+  the end of a message is played. Music Assistant's AirPlay stream to the Mac
+  failed with `RTSP/1.0 403` until the Mac's AirPlay password was turned off;
+  it now connects. Audible Johan2 microphone audio on the Mac is still
+  unverified.
+- The user heard the intercom on the Mac but found it quiet. Added
+  `JOHAN2_INTERCOM_GAIN` (default 3×, clipped), applied only to the Sendspin
+  intercom copy so Assist and wake-word levels stay unchanged. Host audio-mix
+  test and ESP-IDF build passed. Flashed only the application partition (hash
+  verified); Johan2 rejoined Music Assistant over encrypted Sendspin and HA
+  authenticated. Louder playback on the Mac awaits the user's listening test.
+- That flash broke the intercom. This checkout's ignored `sdkconfig` lacked the
+  Sendspin pairing code and the Thuis-IoT Wi-Fi settings used by the earlier
+  build, so the firmware omitted the source role and Music Assistant could not
+  resolve the source (`audio_source is not a supported media_type`). Copied
+  those settings into the ignored local config, rebuilt and app-flashed again
+  (hash verified). Johan2 reconnects with its long-term pairing and Music
+  Assistant resolves `Sendspin Source (Johan2 AUX)` again. The user confirmed
+  RODRET push-to-talk works on the Mac at an acceptable volume (gain 3×).
 
 ## 2026-11-27 (Wi-Fi configuration deployment)
 

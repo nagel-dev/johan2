@@ -16,6 +16,13 @@ menu "Johan2 Player Configuration"
             With a code, the microphone is offered to paired controllers and
             code pairing is accepted during the first three minutes after boot.
             A blank value enables playback without pairing and omits the source.
+    config JOHAN2_INTERCOM_GAIN
+        int "Extra intercom microphone gain"
+        range 1 8
+        default 3
+        help
+            Multiplies the Assist microphone PCM only for the Sendspin intercom
+            source. Assist and wake word levels are unchanged. Loud speech clips.
     config JOHAN2_SERVER_URL
         string "Optional Sendspin WebSocket URL (blank for discovery)"
         default ""

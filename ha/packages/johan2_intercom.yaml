@@ -1,0 +1,77 @@
+input_boolean:
+  johan2_intercom:
+    name: Johan2 intercom actief
+    initial: false
+
+automation:
+  - id: johan2_intercom_rodret
+    alias: Johan2 intercom via RODRET
+    mode: parallel
+    max: 4
+    triggers:
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_long_press
+        subtype: dim_up
+        id: hold
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_long_release
+        subtype: dim_up
+        id: release
+      - trigger: state
+        entity_id: input_boolean.johan2_intercom
+        to: "on"
+        for: "00:00:18"
+        id: timeout
+    variables:
+      player: media_player.macbook_pro_van_peter
+      source: sendspin_source://audio_source/gqNoOdQnOjWglNtXHXJD7iFM_V2nvq6msjSWc0mVIEs
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: hold
+              - condition: state
+                entity_id: input_boolean.johan2_intercom
+                state: "off"
+              - condition: template
+                value_template: "{{ states(player) in ['idle', 'off', 'standby'] }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.johan2_intercom
+              - condition: state
+                entity_id: input_boolean.johan2_intercom
+                state: "on"
+              - action: media_player.play_media
+                continue_on_error: true
+                target:
+                  entity_id: "{{ player }}"
+                data:
+                  media_content_type: audio_source
+                  media_content_id: "{{ source }}"
+          - conditions:
+              - condition: trigger
+                id:
+                  - release
+                  - timeout
+              - condition: state
+                entity_id: input_boolean.johan2_intercom
+                state: "on"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.johan2_intercom
+              # Let the AirPlay buffer (about 2 s) drain so the last words are heard.
+              - delay: "00:00:03"
+              - condition: state
+                entity_id: input_boolean.johan2_intercom
+                state: "off"
+              - condition: template
+                value_template: "{{ has_value(player) }}"
+              - action: media_player.media_stop
+                target:
+                  entity_id: "{{ player }}"

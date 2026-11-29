@@ -26,6 +26,10 @@ int main() {
     assert(audio_mix::add(-30000, -30000) == -32768);
     assert(audio_mix::add(30000, -30000) == 0);
     assert(audio_mix::add(1200, 12000) == 13200);
+    assert(audio_mix::amplify(1000, 3) == 3000);
+    assert(audio_mix::amplify(-1000, 3) == -3000);
+    assert(audio_mix::amplify(20000, 3) == 32767); // Loud intercom speech clips instead of wrapping.
+    assert(audio_mix::amplify(-20000, 3) == -32768);
     for (int music : {-32768, -30000, -501, 0, 501, 30000, 32767}) {
         for (int speech : {-32768, -30000, -501, 0, 501, 30000, 32767}) {
             const auto actual = audio_mix::add_half_output(audio_mix::half_output(music), audio_mix::half_output(speech));
