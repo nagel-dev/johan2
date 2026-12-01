@@ -1,0 +1,16 @@
+input_number:
+  johan2_light_pulse_ms:
+    name: Johan2 lichtpuls
+    icon: mdi:pulse
+    min: 80
+    max: 500
+    step: 20
+    unit_of_measurement: ms
+    mode: slider
+
+switch:
+  - platform: johan2_light
+    lights:
+      - light.licht_keukentafel
+    source_host: 192.168.88.251
+    port: 8769

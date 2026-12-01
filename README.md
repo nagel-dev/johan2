@@ -601,6 +601,30 @@ Microphone PCM uses the fixed `JOHAN2_MIC_GAIN` multiplier after noise
 suppression. HA automatic gain is disabled. `X-Mic-Metrics` reports
 `agc=0` and the fixed effective gain during capture.
 
+### Keukenlicht laten meeknipperen
+
+De optionele HA-integratie `ha/custom_components/johan2_light` levert de
+schakelaar **Johan2 lichteffect**. Kopieer deze map naar
+`/config/custom_components/johan2_light` en installeer
+`ha/packages/johan2_light.yaml` in `/config/packages/`. De HomeDash-proxy moet
+de bestaande RGB-datagrammen op UDP/8768 doorsturen naar HA op UDP/8769:
+stel daarvoor `LIGHT_FORWARD_HOST=haos.home` in bij de proxy. De integratie
+accepteert alleen berichten van de geconfigureerde `source_host`.
+
+Na een HA-herstart staat het effect uit. Bij aanzetten bewaart het de afzonderlijke
+standen van de keukenlampen en geeft het korte lichtpulsen bij stijgende pieken
+in Johan2's ledhelderheid. Er is geen vaste knipperfrequentie: constante klank
+of stilte blijft donker. Dit is ritmedetectie uit de ledstream, geen directe
+analyse van de muziek-PCM; de Zigbee-lampen voegen hun eigen vertraging toe.
+Met **Johan2 lichtpuls** stel je de pulsduur tussen 80 en 500 ms in. Korter
+geeft scherpere pulsen, langer een rustiger effect. De instelling werkt direct,
+zonder herstart, en blijft bewaard. De huidige IKEA-spots
+ondersteunen wittemperatuur, geen RGB-kleuren. Ook microfoonactiviteit en
+Assist-ledsignalen worden gevolgd. Uitzetten of vijf seconden zonder ontvangen
+ledbericht herstelt de eerdere lichtstanden. Een normale HA-stop herstelt ze
+ook; bij abrupte stroomuitval gaat de tijdelijke snapshot verloren.
+De firmware en zijn bestaande UDP-uitzending hoeven niet gewijzigd te worden.
+
 ### HomeDash listening state and remote wake
 
 Install HomeDash's `ha/packages/johan2_assist.yaml` as `/config/packages/johan2_assist.yaml` on HA

@@ -1,0 +1,8 @@
+{
+  "domain": "johan2_light",
+  "name": "Johan2 lichteffect",
+  "version": "0.2.0",
+  "requirements": [],
+  "codeowners": [],
+  "iot_class": "local_push"
+}

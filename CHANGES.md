@@ -1,5 +1,70 @@
 # Changes
 
+## 2026-12-01 (kitchen light LED mirror)
+
+- At the user's refinement, supersede the 8 Hz brightness sampler with
+  event-driven accent pulses from rising LED-envelope peaks. Track a recent
+  adaptive average and require a positive onset plus 220 ms separation; steady
+  sound/silence cannot produce a free-running blink. Detect from the existing
+  RGB stream, so exact PCM beat alignment is not guaranteed. Add persistent
+  `input_number.johan2_light_pulse_ms` (80–500 ms), applied immediately through
+  state-change events, including to a pulse already in progress. Component
+  0.2.0 serializes pulse-edge calls and retains timeout/scene restoration.
+  Nine host checks cover tempo changes, constant sound/noise, source filtering,
+  pulse edges, live duration changes without a new worker, slow calls and
+  failure/stale restoration. A five-second live LED sample contains detected
+  variable-spaced accents; physical rhythm remains to be judged by the user.
+- **Deployment:** Installed 0.2.0 and its persistent pulse-duration helper,
+  restarted Core once to load the new code, restored the previously active
+  effect, and verified live 160→80→160 ms changes with the switch staying on.
+  Added the slider to the actual storage-mode dashboard through the admin UI,
+  preserving other controls. Observed the user change the slider afterwards;
+  leave that selected value intact. Subsequent pulse-duration adjustments
+  require no restart. Precise perceived beat alignment remains unverified.
+
+- Increase the kitchen effect from at most 4 to at most 8 updates/second at
+  the user's request. Include service-call duration in the 125 ms period,
+  retaining serialized calls and only the latest brightness so slow Zigbee
+  operations cannot build a queue. Bump the HA component to 0.1.1. Six host
+  checks pass, including simulated 60/180 ms lamp calls, rate bounds and no
+  overlap; Python syntax and whitespace checks pass. No firmware changes.
+
+- **Live verification:** User applied the seven targeted router rules and one
+  HomeDash reservation. Before/after exports contain exactly those eight added
+  commands and no removals. Johan2 UDP/8768 counters increase; a two-second
+  real-stream switch test changed both kitchen bulbs from brightness 254 to 80,
+  then restored both to 254 and 2702 K, with the switch left off. This verifies
+  reported lamp state and restoration, not perceptual timing or beat accuracy.
+  HomeDash selected Thuis-IoT, received .40.117 and reconnected/authenticated
+  through the NAS proxy. Existing Wi-Fi networks remain stored; strongest-known
+  selection still applies. Router Safe Mode commitment remains a user step.
+
+- Add an optional HA switch, `Johan2 lichteffect`, consuming forwarded Johan2
+  RGB datagrams and mirroring their peak-channel brightness onto the kitchen
+  light group. Snapshot individual bulbs before enabling, restore on disable,
+  graceful shutdown or five seconds without packets, and start disabled.
+  Accept only the configured proxy source; keep only the latest colour and
+  serialize light calls at no more than 4 Hz for Zigbee. The installed IKEA
+  white-spectrum spots cannot mirror RGB colours. No firmware changes or flash.
+- Four asynchronous host checks pass for source/length filtering, missing or
+  stale packets, latest-only rate limiting, individual-bulb snapshot/restore,
+  rapid disable/re-enable and service-failure restoration. Proxy forwarding
+  syntax, default-off and valid-packet checks pass. Installed integration and
+  dashboard switch; HA's configuration check passed. A first load exposed
+  missing short-hostname DNS inside HA; use the verified NAS reservation as
+  the receiver's source allowlist. After the corrected configuration check and
+  Core restart, confirmed `switch.johan2_lichteffect` loaded and off, and the
+  existing HomeDash proxy authenticated/subscribed to HA again. The router currently blocks Johan2's
+  NAS UDP/8768 and TCP/8767 traffic; prepared and RouterOS-parsed minimal
+  exceptions with rollback in MikroTik's `changes/homedash-iot/`. Physical
+  response speed and live LED following await that administrator-applied change.
+- Confirmed the USB-connected device is HomeDash, MAC 58:E6:C5:D4:75:B8, and
+  added Thuis-IoT to its existing known networks from ignored local credentials
+  without printing them or erasing old networks. No firmware/flash needed.
+  HomeDash still chooses the strongest known SSID on boot. Prepared a .40.117
+  reservation and restricted HA/NAS access; router read-only guards pass,
+  snapshot saved, router configuration not changed.
+
 ## 2026-11-29 (automatic connection and command endpoint)
 
 - Document the existing outbound Sendspin connection for networks without mDNS
