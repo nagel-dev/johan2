@@ -1,5 +1,12 @@
 # Changes
 
+## 2026-12-01 (active-player volume control)
+
+- Route the RODRET volume ramp through `input_select.voice_device`, controlling
+  Johan2's media player or HomeDash's music-volume helper with their respective
+  two- and five-point steps; cancel a ramp when the selected owner changes.
+  Update the setup instructions to document the active-player behavior.
+
 ## 2026-12-01 (kitchen light LED mirror)
 
 - At the user's refinement, supersede the 8 Hz brightness sampler with

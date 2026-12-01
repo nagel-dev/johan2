@@ -1,0 +1,91 @@
+automation:
+  - id: johan2_volume_rodret
+    alias: Johan2/HomeDash volume via RODRET
+    mode: restart
+    triggers:
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_long_press
+        subtype: dim_up
+        id: up
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_long_press
+        subtype: dim_down
+        id: down
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_long_release
+        subtype: dim_up
+        id: release
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_long_release
+        subtype: dim_down
+        id: release
+      - trigger: state
+        entity_id: input_select.voice_device
+        id: owner_changed
+    variables:
+      owner: "{{ states('input_select.voice_device') }}"
+      start_volume: >-
+        {{ (state_attr('media_player.johan2_aux_2', 'volume_level') | float * 100)
+           if owner == 'johan2' else
+           (states('input_number.homedash_media_volume') | float)
+           if owner == 'homedash' else 0 }}
+      step: >-
+        {{ (5 if owner == 'homedash' else 2)
+           if trigger.id == 'up' else
+           (-5 if owner == 'homedash' else -2) }}
+    actions:
+      # Keep this in actions: every release must restart/cancel the active ramp.
+      - condition: trigger
+        id:
+          - up
+          - down
+      - condition: template
+        value_template: >-
+          {{ (owner == 'johan2' and has_value('media_player.johan2_aux_2') and
+              state_attr('media_player.johan2_aux_2', 'volume_level') is number) or
+             (owner == 'homedash' and has_value('input_number.homedash_media_volume')) }}
+      # Bound a lost release to 50 steps / at most 15 seconds.
+      - repeat:
+          while:
+            - condition: template
+              value_template: >-
+                {{ repeat.index <= 50 and owner == states('input_select.voice_device') and
+                   ((owner == 'johan2' and has_value('media_player.johan2_aux_2') and
+                     state_attr('media_player.johan2_aux_2', 'volume_level') is number) or
+                    (owner == 'homedash' and has_value('input_number.homedash_media_volume')) ) and
+                   ((step | float > 0 and (start_volume | float) + (step | float) * (repeat.index - 1) < 100) or
+                    (step | float < 0 and (start_volume | float) + (step | float) * (repeat.index - 1) > 0)) }}
+          sequence:
+            - condition: template
+              value_template: "{{ owner == states('input_select.voice_device') }}"
+            - variables:
+                next_volume: "{{ [0, [100, (start_volume | float) + (step | float) * repeat.index] | min] | max | round(0) }}"
+            - choose:
+                - conditions:
+                    - condition: template
+                      value_template: "{{ owner == 'johan2' }}"
+                  sequence:
+                    - action: media_player.volume_set
+                      target:
+                        entity_id: media_player.johan2_aux_2
+                      data:
+                        volume_level: "{{ (next_volume | float / 100) | round(2) }}"
+                - conditions:
+                    - condition: template
+                      value_template: "{{ owner == 'homedash' }}"
+                  sequence:
+                    - action: input_number.set_value
+                      target:
+                        entity_id: input_number.homedash_media_volume
+                      data:
+                        value: "{{ next_volume }}"
+            - delay:
+                milliseconds: 300

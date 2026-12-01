@@ -668,6 +668,11 @@ be powered off. When HA selects HomeDash after Johan2 goes offline, the same
 buttons use HomeDash instead. Requests during the two-second microphone handover
 wait up to ten seconds for a selected device; they stop if no device is selected.
 
+RODRET volume holds follow the same `input_select.voice_device`: Johan2 controls
+`media_player.johan2_aux_2` in two-point steps, while HomeDash controls
+`input_number.homedash_media_volume` in five-point steps. The ramp stops on
+release or when the selected device changes.
+
 With `JOHAN2_HOMEDASH_SYNC` enabled, install both `ha/packages/johan2_assist.yaml`
 and `ha/packages/voice_failover.yaml` from HomeDash before flashing this version.
 The latter owns `input_select.voice_device`, the five-second heartbeat helpers,
