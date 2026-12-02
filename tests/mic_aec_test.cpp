@@ -46,6 +46,17 @@ int main() {
     assert(aec->append(raw, 256, 1532000, false));
     assert(calls == 1 && aec->reference()[0] == 0); // Old playback is not reused.
 
+    // A resumed capture cannot combine a stale half-frame or playback history.
+    aec->push_reference(stereo, 1540000);
+    assert(!aec->append(raw, 256, 1548000, false));
+    const auto processed = aec->frames();
+    aec->reset_capture();
+    assert(aec->ready() && aec->frames() == processed);
+    assert(!aec->append(raw, 256, 1548000, false));
+    assert(aec->append(raw, 256, 1564000, false));
+    assert(aec->frames() == processed && aec->reference()[0] == 0);
+    assert(aec->clean()[0] == 1200);
+
     aec->set_delay_ms(25);
     assert(aec->delay_ms() == 25 && aec->ready());
     aec->set_delay_ms(151);

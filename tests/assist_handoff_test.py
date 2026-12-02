@@ -54,6 +54,7 @@ struct Playback {
 };
 struct AssistClient {
     AssistProtocol protocol_;
+    AssistClient() { protocol_.wake_control_ready = true; }
     ListeningCueGate cue_;
     Playback tts_;
     std::atomic<bool> accepting_{true}, command_active_{false}, transport_failed_{false};
@@ -83,6 +84,7 @@ struct AssistClient {
     void finish_event(AssistProtocol::Event result, bool was_command_capture) { @FINISH@ }
     void schedule_cue() { const auto now = clock_us; @CUE@ }
     void launch() { const auto now = clock_us; const bool voice_allowed = true; @LAUNCH@ }
+    void apply_wake_switch() { @WAKE_SWITCH@ }
     bool notification_ready() { const auto now = clock_us; return @ANNOUNCER@; }
     bool startup_ready() { const auto now = clock_us; return @STARTUP@; }
 };
@@ -109,6 +111,33 @@ AssistClient* prepare(bool end_cue_enabled) {
     return c;
 }
 int main() {
+    // A paused wake word closes only the passive run; explicit starts still work.
+    AssistClient paused;
+    paused.protocol_.authenticated = true;
+    paused.protocol_.wake_word_enabled = false;
+    paused.launch();
+    assert(!paused.protocol_.running && paused.sent.empty());
+    paused.remote_start_pending_ = true;
+    paused.launch();
+    assert(paused.protocol_.running && !paused.protocol_.waiting_for_wake());
+    paused.apply_wake_switch();
+    assert(paused.protocol_.running); // Do not cancel an explicit command.
+    paused.cancel_command(false);
+    paused.protocol_.wake_word_enabled = true;
+    paused.protocol_.wake_control_ready = false;
+    paused.launch();
+    assert(!paused.protocol_.running); // Wait for the restored HA switch.
+    paused.protocol_.wake_control_ready = true;
+    paused.launch();
+    assert(paused.protocol_.waiting_for_wake());
+    paused.protocol_.wake_word_enabled = false;
+    paused.apply_wake_switch();
+    assert(!paused.protocol_.running && !paused.accepting_);
+    paused.launch();
+    assert(!paused.protocol_.running); // A paused listener must stay stopped.
+    paused.protocol_.wake_word_enabled = true;
+    paused.launch();
+    assert(paused.protocol_.waiting_for_wake());
     // Both paths retain their original common gates; only startup needs HA
     // authentication and must yield to a queued local announcement.
     for (unsigned flags = 0; flags < 1024; ++flags) {
@@ -243,6 +272,7 @@ HARNESS = HARNESS.replace("@LISTENING@", block("} else if (result == AssistProto
 HARNESS = HARNESS.replace("@FINISH@", block("} else if (result == AssistProtocol::Event::Error || result == AssistProtocol::Event::Finished ||"))
 HARNESS = HARNESS.replace("@CUE@", block("if (cue_.pending && !cue_.playing) {", True))
 HARNESS = HARNESS.replace("@LAUNCH@", block("if (voice_allowed &&", True))
+HARNESS = HARNESS.replace("@WAKE_SWITCH@", block("if (!protocol_.wake_word_enabled && protocol_.waiting_for_wake())", True))
 HARNESS = HARNESS.replace("@ANNOUNCER@", announcer)
 HARNESS = HARNESS.replace("@STARTUP@", startup)
 HARNESS = HARNESS.replace("@METHODS@", "\n".join(

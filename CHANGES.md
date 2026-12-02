@@ -1,5 +1,42 @@
 # Changes
 
+## 2026-12-02 (wake-word confirmation pause)
+
+- Split the toggle confirmation into “Spraakbediening. Aan.” /
+  “Spraakbediening. Uit.” so TTS inserts a sentence pause before the status.
+  Prepared in the HA package only; no live reload or HA restart performed.
+  Exact pause and pronunciation remain to be checked with the configured TTS.
+
+## 2026-12-02 (pause unused microphone capture)
+
+- Stop microphone I2S clocks and capture/DSP when passive wake listening is off
+  and neither manual Assist/follow-up/stop listening nor an armed, unexpired
+  intercom stream needs input. Keep music and HA connectivity active. Respect
+  restored HA controls and voice ownership for passive listening.
+- Resume automatically on demand, discard queued microphone/reference audio,
+  reset partial AEC frames and playback history, and clear filter/denoiser
+  history. Skip TX reference ISR copies while capture is paused. This does not
+  add deep sleep or Wi-Fi power saving. Diagnostics require an active listener.
+- Validation: ESP-IDF 6.0.1 build through `./scripts/idf.sh build` passes. Host
+  tests cover capture transitions with AEC/denoising on and off, intercom hold
+  expiry, Assist demand/ownership, AEC history reset, denoiser reset and existing
+  Assist handoffs. Not flashed; physical resume behavior and power draw remain
+  unverified.
+
+## 2026-12-02 (music-only LEDs)
+
+- Remove microphone-driven idle colours and the white microphone overlay during
+  music, including the capture task's LED-only RMS, noise calibration and band
+  analysis. Keep the existing music effect and UDP colour mirror; turn the LED
+  off when music is inactive. Microphone capture, Assist and intercom remain
+  active as before; this change does not implement standby.
+- Validation: ESP-IDF 6.0.1 build through `./scripts/idf.sh build`, music-light
+  host tests and whitespace checks pass. The additional audio-output host test
+  fails because its fixture lacks existing intercom declarations; its extracted
+  production methods are identical to HEAD.
+- Deployment: flashed over USB with `./scripts/idf.sh`; flash hashes verified
+  and the device reset. Physical LED behavior and playback remain unverified.
+
 ## 2026-12-01 (active-player volume control)
 
 - Route the RODRET volume ramp through `input_select.voice_device`, controlling
@@ -71,6 +108,57 @@
   HomeDash still chooses the strongest known SSID on boot. Prepared a .40.117
   reservation and restricted HA/NAS access; router read-only guards pass,
   snapshot saved, router configuration not changed.
+
+## 2026-11-30 (wake-word toggle)
+
+- Change the spoken toggle confirmations to “Spraakbediening aan/uit” at the
+  user's request. Checked both rendered templates, deployed the package and
+  confirmed the automation loaded after HA Core restart. This only changes
+  Home Assistant text; firmware is unchanged.
+- Add a persistent `input_boolean.johan2_wake_word` switch and a RODRET
+  bottom-button double press (within 500 ms), with spoken Dutch on/off
+  confirmation through the existing direct announcement path. Keep immediate
+  single-press start/cancel and long-press volume actions.
+- Firmware cancels only the passive wake pipeline when disabled and waits for
+  HA's restored control snapshot after startup/reconnect. Explicit commands,
+  follow-ups, replies and their stop listener remain available. Older packages
+  without the helper retain prior behavior; an unavailable/removed configured
+  helper pauses passive listening. Intercom remains retained and disabled.
+- Add the matching switch to HomeDash's Lovelace Johan2 tab, preserving its
+  deployed label customization. Firmware protocol and actual Assist scheduler
+  tests pass with address/undefined sanitizers, including paused manual starts,
+  passive cancellation/resume and reconnect gating; playback regressions and
+  HA package/dashboard YAML checks pass. `./scripts/idf.sh build` passes with
+  ESP-IDF 6.0.1. App-only flash completed with the written image hash verified;
+  NVS, bootloader and partition table were preserved. HA's full configuration
+  check passed before restarting Core to load the package. Confirmed both
+  wake-word automations loaded/enabled, initialized the persistent switch to
+  on, and verified the volume automation remained on and intercom remained
+  off. The final build also preserves standalone behavior by applying voice
+  ownership cancellation only when HomeDash synchronization is configured.
+  After the final app-only flash/hash verification, confirmed Sendspin and the
+  voice heartbeat reconnected. Observed the RODRET double-press automation fire
+  at 09:44 local time, change the helper to off, and trigger confirmation with
+  Assist moving from speaking to idle. Preserved that selected off state.
+  Audible confirmation and wake-word/manual-command recognition still need
+  user verification.
+
+## 2026-11-29 (RODRET volume control)
+
+- Replace the IKEA RODRET intercom hold mapping with up/down music-volume
+  control for `media_player.johan2_aux_2`: two percentage points every 300 ms,
+  stopping on release, at 0/100%, or after 50 steps if release is missed.
+  Preserve the separate short-press Assist actions.
+- Retain the intercom firmware, helper and automation implementation, with
+  the old automation disabled at startup and guarded by a false condition.
+  Disarm the deployed intercom helper and stop its old automation actions.
+- Local YAML/template checks cover both directions, volume limits, bounded
+  ramps and release cancellation structure. Home Assistant's full configuration
+  check passed. Deployed both packages using the existing HomeDash SSH settings
+  (port 31), with the previous intercom package backed up on HA. Restarted HA
+  Core and confirmed the volume automation is on, the intercom automation is
+  off, and its helper is off. No firmware changes or flash were needed.
+  Physical button and audible volume behavior remain unverified.
 
 ## 2026-11-29 (automatic connection and command endpoint)
 

@@ -66,22 +66,13 @@ private:
     std::atomic<uint32_t> led_mirror_color_{0}; // full-brightness colour for HomeDash
     uint32_t led_last_color_{0};
     bool led_color_valid_{false};
-    std::atomic<uint8_t> peak_{0};
-    uint8_t led_level_{0};
     std::atomic<uint8_t> music_peak_{0};
-    uint8_t music_level_{0};
-    uint16_t led_hue_{0};
     // Source levels are published by the writer, consumed by the 40 Hz LED update.
     std::atomic<uint8_t> bass_peak_{0};
     std::atomic<uint8_t> mid_peak_{0};
     std::atomic<uint8_t> treble_peak_{0};
     MusicBandMeter music_bands_; // Audio writer only.
     MusicLight music_light_; // Main loop only.
-    // Same band split of the microphone; steers the LED while nothing is playing.
-    std::atomic<uint8_t> mic_bass_peak_{0};
-    std::atomic<uint8_t> mic_treble_peak_{0};
-    uint8_t bass_level_{0};
-    uint8_t treble_level_{0};
 #if CONFIG_JOHAN2_MIC_AEC
     struct ReferenceBlock { int64_t end_us; int16_t stereo[DMA_FRAMES * CHANNELS]; };
     struct MicrophoneBlock { int64_t end_us; uint32_t sequence; int32_t raw[256]; };
@@ -94,6 +85,7 @@ private:
 #endif
     static void microphone_task(void* context);
     i2s_chan_handle_t mic_rx_{nullptr};
+    std::atomic<bool> microphone_running_{false}; // Gates TX reference ISR copies.
     int64_t led_next_us_{0};
     void on_streaming_started() override;
     void on_streaming_stopped() override;

@@ -34,6 +34,14 @@ public:
             gain_[i] = 1;
         }
     }
+    void reset() {
+        position_ = 0;
+        std::fill_n(history_, N, 0.0f);
+        std::fill_n(overlap_, HOP, 0.0f);
+        std::fill_n(output_, HOP, 0.0f);
+        std::fill_n(power_, N / 2 + 1, 0.0f);
+        std::fill_n(gain_, N / 2 + 1, 1.0f);
+    }
     float process(float sample) {
         if (!enabled_) return sample;
         const float output = output_[position_];

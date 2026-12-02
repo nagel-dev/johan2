@@ -101,13 +101,46 @@ migrating from the legacy MAC-derived identity, check automations and restore
 their player entity ID if Home Assistant registers a new one. Erasing flash
 would discard the stored key and pairing records.
 
-### RODRET intercom to a Mac
+### RODRET wake-word toggle
 
-The firmware supports the paired microphone source, but the corresponding
-Home Assistant package is an unfinished local draft and is not included here.
-RODRET hold/release operation and playback on the Mac are not verified. Deploy
-and review a separate HA integration before using this path; preserve existing
-Assist button actions and arrange a bounded release timeout.
+Install `ha/packages/johan2_wake_word.yaml` and enable
+`input_boolean.johan2_wake_word` once on first installation. Home Assistant
+restores the last setting on subsequent restarts. Double-press the IKEA
+RODRET bottom button (within 500 ms) to toggle background wake-word listening;
+Johan2 confirms with “Spraakbediening. Aan/uit.” The same switch appears on the
+HomeDash Lovelace dashboard's Johan2 tab.
+
+Single presses still start/cancel Assist; manual commands and their follow-ups
+work while the wake word is off. Holds still change volume. Turning the wake
+word off cancels the passive wake pipeline; it does not cancel a command
+already in progress or disable the microphone for manual commands. The
+firmware waits for HA's restored control snapshot before passive listening
+after a reboot/reconnect. A missing helper in older HA packages preserves
+their previous behavior; an unavailable or removed configured helper pauses
+passive listening. When passive listening is off and no manual command, follow-up,
+stop listener or armed intercom stream needs input, firmware stops the microphone
+I2S clocks and skips capture, filtering and echo cancellation. Manual Assist and
+armed intercom resume capture automatically, with fresh DSP buffers. Music and
+the HA connection stay active. This is microphone suspension, not deep sleep or
+Wi-Fi power saving. This is separate from intercom and voice-device failover.
+
+### RODRET volume control and retained intercom
+
+Install `ha/packages/johan2_volume.yaml` alongside the updated
+`ha/packages/johan2_intercom.yaml`. Holding the IKEA RODRET up/down buttons
+raises/lowers the selected player according to `input_select.voice_device`:
+Johan2 (`media_player.johan2_aux_2`) changes by two percentage points, while
+HomeDash (`input_number.homedash_media_volume`) changes by five, every 300 ms.
+Changing the selection or releasing either button stops the ramp; a missed
+release is bounded to 50 steps (15 seconds). Volume is clamped to 0–100%.
+Short-press Assist actions remain separate.
+
+The intercom firmware and package are retained. Its RODRET automation is
+disabled at startup and guarded by a false condition, so holds cannot arm the
+microphone or start Mac playback. Before reloading automations on an existing
+installation, turn off `input_boolean.johan2_intercom` and disable the old
+intercom automation with its running actions stopped. Physical volume-button
+operation still needs verification after deployment.
 
 Sendspin receives the mono, 16 kHz PCM blocks already processed for Assist.
 The firmware forwards them only while the paired server requests capture and
@@ -142,16 +175,14 @@ firmwarerepository. Zie de
 [HA-handleiding](https://github.com/nagel-dev/homedash/blob/main/ha/README.md)
 voor pakketten, de douchetimer, handmatige tests en de deurmelding-blueprint.
 
-### INMP441 microphone LED test
+### INMP441 microphone
 
 Wire VDD to 3V3 (never 5V), GND and L/R to GND, SCK to GPIO18,
 WS to GPIO8, and SD to GPIO17. The microphone uses a separate I2S controller
-at 16 kHz with 32-bit left-channel slots. The RGB LED retains its coloured music
-effect and adds white for microphone activity. Without music, microphone bass and
-treble drive the colours, bounded by the overall level above the noise threshold.
-Brightness has a short decay and is capped at 35% per colour. Keep quiet for the
-first second after startup while ambient noise is calibrated.
-Without an HA token the microphone is measured locally only. Enabling Assist
+at 16 kHz with 32-bit left-channel slots. The RGB LED reacts only to music;
+microphone audio does not affect its brightness or colours. Without music the
+LED is off. Music brightness is capped at 35% per colour.
+Without an HA token the microphone stays paused unless armed intercom needs it. Enabling Assist
 streams microphone PCM over the LAN to Home Assistant for wake-word detection;
 command audio is processed by the services configured in the HA pipeline.
 The optional recording diagnostics below temporarily hold audio in memory.
@@ -187,10 +218,10 @@ Existing plain `ws://` and `http://` endpoints remain supported.
 Microphone audio is 16 kHz / mono / signed 16-bit little-endian PCM. The mic task
 never waits for networking: a separate bounded queue and task handle authentication,
 streaming, reconnects, pipeline errors, and automatic rearming. The capture stream
-is independent of the LED noise gate. `JOHAN2_MIC_GAIN` defaults to 16 and can be
+does not drive the LED. `JOHAN2_MIC_GAIN` defaults to 16 and can be
 adjusted if speech clips or is too quiet.
 
-Music retains the coloured LED effect, with white microphone activity as before.
+Music retains the coloured LED effect, without a microphone activity overlay.
 After wake-word detection or remote command activation, music is digitally muted
 while the command is being captured, until HA reports the end of speech. Music
 returns during processing without changing the player volume setting. During
@@ -312,6 +343,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -I main \
   tests/assist_protocol_test.cpp -o /tmp/johan2-assist-protocol-test
 /tmp/johan2-assist-protocol-test
 python3 tests/assist_handoff_test.py
+python3 tests/mic_capture_test.py
 python3 tests/assist_playback_test.py
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I main \
   tests/command_endpoint_test.cpp -o /tmp/johan2-command-endpoint-test
@@ -406,6 +438,8 @@ Enable `JOHAN2_MIC_DIAGNOSTICS` in `./scripts/idf.sh menuconfig`, build and flas
 It is disabled by default. While enabled, the device exposes an unauthenticated
 HTTP endpoint on port 8081;
 use it temporarily on a trusted LAN and disable it after testing.
+Enable wake-word listening and grant Johan2 voice ownership before recording;
+diagnostics do not wake a paused microphone and a paused capture will time out.
 
 Start a fresh 15-second recording (replace DEVICE_IP with the device address):
 
@@ -619,8 +653,8 @@ analyse van de muziek-PCM; de Zigbee-lampen voegen hun eigen vertraging toe.
 Met **Johan2 lichtpuls** stel je de pulsduur tussen 80 en 500 ms in. Korter
 geeft scherpere pulsen, langer een rustiger effect. De instelling werkt direct,
 zonder herstart, en blijft bewaard. De huidige IKEA-spots
-ondersteunen wittemperatuur, geen RGB-kleuren. Ook microfoonactiviteit en
-Assist-ledsignalen worden gevolgd. Uitzetten of vijf seconden zonder ontvangen
+ondersteunen wittemperatuur, geen RGB-kleuren. Microfoongeluid stuurt de
+ledstream niet aan en veroorzaakt dus geen lichtpulsen. Uitzetten of vijf seconden zonder ontvangen
 ledbericht herstelt de eerdere lichtstanden. Een normale HA-stop herstelt ze
 ook; bij abrupte stroomuitval gaat de tijdelijke snapshot verloren.
 De firmware en zijn bestaande UDP-uitzending hoeven niet gewijzigd te worden.

@@ -4,14 +4,12 @@
 #include "runtime_metrics.h"
 #include "assist_client.h"
 #include "mic_diagnostics.h"
-#include "mic_led.h"
 #include "mic_pcm.h"
 #include "mic_aec.h"
 #if CONFIG_JOHAN2_MIC_PROFILE_DENOISE
 #include "mic_denoise.h"
 #endif
 #include <algorithm>
-#include <cmath>
 #include <new>
 #include "esp_heap_caps.h"
 #include "freertos/task.h"
@@ -71,7 +69,7 @@ void AudioOutput::init(sendspin::PlayerRole& player, AssistClient* assist, sends
         ESP_LOGW(TAG, "LED init failed");
     }
 #endif
-    // Separate I2S controller: microphone clocks continue while playback is idle.
+    // Separate I2S controller: capture can pause independently of playback.
     i2s_chan_config_t mic_channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
 #if CONFIG_JOHAN2_MIC_AEC
     static_assert(DMA_FRAMES == PlaybackReference::kFrames, "AEC reference must match TX DMA frames");
@@ -121,8 +119,7 @@ void AudioOutput::init(sendspin::PlayerRole& player, AssistClient* assist, sends
     i2s_event_callbacks_t callbacks{};
     callbacks.on_sent = sent;
     ESP_ERROR_CHECK(i2s_channel_register_event_callback(tx_, &callbacks, this));
-    // Reserve DMA/control resources before AEC performs its startup allocations.
-    ESP_ERROR_CHECK(i2s_channel_enable(mic_rx_));
+    // The capture task enables RX only while Assist or armed intercom needs audio.
 #if CONFIG_JOHAN2_MIC_AEC
     constexpr uint32_t microphone_stack = 8192;
 #else
@@ -162,6 +159,7 @@ bool AudioOutput::sent(i2s_chan_handle_t, i2s_event_data_t* event, void* context
     self.timestamp_ = esp_timer_get_time();
     portEXIT_CRITICAL_ISR(&self.progress_lock_);
 #if CONFIG_JOHAN2_MIC_AEC
+    if (!self.microphone_running_.load()) return false;
     BaseType_t woken = pdFALSE;
     if (event->dma_buf && event->size == sizeof(self.reference_isr_.stereo)) {
         self.reference_isr_.end_us = self.timestamp_;
@@ -257,38 +255,17 @@ void AudioOutput::update_led() {
     const int64_t now = esp_timer_get_time();
     if (now < led_next_us_) return;
     led_next_us_ = now + 25000;
-    const uint8_t mic_peak = peak_.exchange(0);
-    led_level_ = std::max<int>(mic_peak, led_level_ > 4 ? led_level_ - std::max(1, led_level_ / 5) : 0);
     const uint8_t source_peak = music_peak_.exchange(0);
-    const bool playing = active_.load();
     const uint8_t music_bass = bass_peak_.exchange(0), music_treble = treble_peak_.exchange(0);
     const uint8_t music_mid = mid_peak_.exchange(0);
-    const uint8_t mic_bass = mic_bass_peak_.exchange(0), mic_treble = mic_treble_peak_.exchange(0);
-    if (playing) {
+    if (active_.load()) {
         const auto color = music_light_.update({source_peak, music_bass, music_mid, music_treble});
-        // Mic activity adds a little white without obscuring the music colours.
-        auto channel = [this](uint8_t v) {
-            const int tinted = v + (255 - v) * led_level_ / (255 * 3);
-            return static_cast<uint8_t>(tinted * LED_MAX_BRIGHTNESS / 255);
+        auto channel = [](uint8_t v) {
+            return static_cast<uint8_t>(v * LED_MAX_BRIGHTNESS / 255);
         };
         set_led(channel(color.r), channel(color.g), channel(color.b));
-        return;
-    }
-    uint8_t level = music_level_ > 12 ? music_level_ - music_level_ / 4 : 0;
-    const uint8_t bass_peak = mic_bass;
-    const uint8_t treble_peak = mic_treble;
-    bass_level_ = std::max<uint8_t>(bass_level_ > 12 ? bass_level_ - bass_level_ / 4 : 0, bass_peak);
-    treble_level_ = std::max<uint8_t>(treble_level_ > 12 ? treble_level_ - treble_level_ / 8 : 0, treble_peak);
-    // Hold the hue when there is no new audio; treble speeds the glide while bass sets brightness.
-    if (bass_peak || treble_peak)
-        led_hue_ = (led_hue_ + 1 + treble_level_ / 24) % 768;
-    music_level_ = std::max(bass_level_, uint8_t(level / 2));
-    const int v = music_level_ * LED_MAX_BRIGHTNESS / 255;
-    const int step = led_hue_ % 256;
-    switch (led_hue_ / 256) {
-        case 0: set_led(v * (255 - step) / 255, v * step / 255, 0); break;
-        case 1: set_led(0, v * (255 - step) / 255, v * step / 255); break;
-        default: set_led(v * step / 255, 0, v * (255 - step) / 255); break;
+    } else {
+        set_led(0, 0, 0);
     }
 }
 
@@ -547,16 +524,36 @@ void AudioOutput::microphone_task(void* context) {
     // Fixed storage in BSS: the FFT buffers must not consume the 4 KB task stack.
     static MicDenoise denoiser(true, CONFIG_JOHAN2_MIC_HIGHPASS_HZ);
 #endif
-    // Learn ambient noise for about one second; keep quiet during startup.
-    // ESP32-S3 has a single-precision FPU; per-sample double arithmetic is
-    // software-emulated and competes with AEC/decoding on the audio core.
-    float noise = 0;
-    float led_lp_slow = 0, led_lp_fast = 0;
-    size_t calibration_samples = 0;
-    unsigned calibration_blocks = 0;
     uint32_t max_block_us = 0, over_budget_blocks = 0;
     int64_t next_stats_us = 0;
     while (true) {
+        const bool wanted = (self.assist_ && self.assist_->microphone_needed()) ||
+            (self.source_streaming_.load() && esp_timer_get_time() < self.intercom_deadline_us_.load());
+        if (!wanted) {
+            if (self.microphone_running_.exchange(false)) {
+                ESP_ERROR_CHECK(i2s_channel_disable(self.mic_rx_));
+                ESP_LOGI(TAG, "Microphone capture paused");
+            }
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (!self.microphone_running_.load()) {
+            converter = MicPcm(CONFIG_JOHAN2_MIC_HIGHPASS_HZ);
+#if CONFIG_JOHAN2_MIC_PROFILE_DENOISE
+            denoiser.reset();
+#endif
+#if CONFIG_JOHAN2_MIC_AEC
+            xQueueReset(self.microphone_queue_);
+            xQueueReset(self.reference_queue_);
+            have_pending_microphone = false;
+            previous_sequence = 0;
+            aec_processing_us = 0;
+            aec.reset_capture();
+#endif
+            self.microphone_running_.store(true);
+            ESP_ERROR_CHECK(i2s_channel_enable(self.mic_rx_));
+            ESP_LOGI(TAG, "Microphone capture resumed");
+        }
         size_t bytes = 0;
         int64_t processing_started_wait = 0;
 #if CONFIG_JOHAN2_MIC_AEC
@@ -592,7 +589,6 @@ void AudioOutput::microphone_task(void* context) {
 #endif
         if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
             mic_diagnostics::feed(nullptr, nullptr, 0, true);
-            self.peak_.store(0);
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
@@ -643,57 +639,8 @@ void AudioOutput::microphone_task(void* context) {
             self.source_->write_audio(reinterpret_cast<const uint8_t*>(intercom_pcm), count * sizeof(intercom_pcm[0]), 0);
         }
 #endif
-        // INMP441 supplies signed 24-bit samples in the high bits of each 32-bit slot.
-        // Remove DC before measuring RMS, so a static offset cannot light the LED.
-        int64_t sum = 0;
-        for (size_t i = 0; i < count; ++i) {
-            sum += samples[i] / 256;
-        }
-        const float mean = static_cast<float>(sum) / count;
-        // Center first: E[x*x] - E[x]*E[x] loses precision in float when the
-        // microphone has a large DC offset and little actual sound.
-        float squares = 0;
-        for (size_t i = 0; i < count; ++i) {
-            const float centered = samples[i] / 256 - mean;
-            squares += centered * centered;
-        }
-        const float rms = std::sqrt(squares / count);
-        if (calibration_samples < 16000) {
-            noise += rms;
-            ++calibration_blocks;
-            calibration_samples += count;
-            if (calibration_samples >= 16000) noise /= calibration_blocks;
-            continue;
-        }
-        const float threshold = std::max(500.0f, noise * 3.0f);
-        // Follow slow ambient changes without immediately absorbing speech/claps.
-        noise += (rms < threshold ? 0.01f : 0.0001f) * (rms - noise);
-        const auto level = static_cast<uint8_t>(std::clamp(
-            (rms - threshold) * 255.0f / std::max(8000.0f, threshold * 2.0f), 0.0f, 255.0f));
-        uint8_t previous = self.peak_.load();
-        while (level > previous && !self.peak_.compare_exchange_weak(previous, level)) {}
-        // Band split for the idle LED: same filters as the music path, gated by the noise threshold.
-        // Music supplies its own bands; keep only the white mic-activity meter
-        // above while streaming, rather than computing unused microphone bands.
-        if (!self.active_.load()) {
-            float bass_max = 0, treble_max = 0;
-            for (size_t i = 0; i < count; ++i) {
-                const float sample = samples[i] / 256 - mean;
-                led_lp_slow += (sample - led_lp_slow) / 32.0f;
-                led_lp_fast += (sample - led_lp_fast) / 4.0f;
-                bass_max = std::max(bass_max, std::abs(led_lp_slow));
-                treble_max = std::max(treble_max, std::abs(sample - led_lp_fast));
-            }
-            const auto bass_level = mic_led_band_level(bass_max, threshold, level);
-            const auto treble_level = mic_led_band_level(treble_max * 2, threshold, level);
-            uint8_t bass_prev = self.mic_bass_peak_.load();
-            while (bass_level > bass_prev && !self.mic_bass_peak_.compare_exchange_weak(bass_prev, bass_level)) {}
-            uint8_t treble_prev = self.mic_treble_peak_.load();
-            while (treble_level > treble_prev && !self.mic_treble_peak_.compare_exchange_weak(treble_prev, treble_level)) {}
-        }
-        // Existing WAV processing metrics stop before LED analysis. Measure the
-        // whole capture iteration too, including both AEC half-frames, so CPU
-        // overruns cannot hide behind apparently healthy DSP-only timings.
+        // Measure the whole capture iteration, including both AEC half-frames
+        // and delivery to Assist/intercom, for CPU overrun diagnostics.
         const uint32_t block_us = processing_us + (esp_timer_get_time() - dsp_finished);
         max_block_us = std::max(max_block_us, block_us);
         if (block_us > count * 1000000 / 16000) {

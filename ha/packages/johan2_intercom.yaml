@@ -6,6 +6,11 @@ input_boolean:
 automation:
   - id: johan2_intercom_rodret
     alias: Johan2 intercom via RODRET
+    # Retained for future use; RODRET holds now control music volume.
+    initial_state: false
+    conditions:
+      - condition: template
+        value_template: "{{ false }}"
     mode: parallel
     max: 4
     triggers:

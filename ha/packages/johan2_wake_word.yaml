@@ -1,0 +1,53 @@
+# Restore the last setting across HA restarts. Enable once on first installation.
+input_boolean:
+  johan2_wake_word:
+    name: Johan2 wake word
+    icon: mdi:microphone-message
+
+automation:
+  - id: johan2_wake_word_rodret
+    alias: Johan2 wake word via RODRET
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: device
+        domain: zha
+        device_id: 67a3b19e95313d8c66464fa857a25966
+        type: remote_button_short_press
+        subtype: turn_off
+    actions:
+      # Both presses still use the existing immediate Assist cancel action.
+      - wait_for_trigger:
+          - trigger: device
+            domain: zha
+            device_id: 67a3b19e95313d8c66464fa857a25966
+            type: remote_button_short_press
+            subtype: turn_off
+        timeout:
+          milliseconds: 500
+        continue_on_timeout: false
+      - action: input_boolean.toggle
+        target:
+          entity_id: input_boolean.johan2_wake_word
+
+  - id: johan2_wake_word_confirmation
+    alias: Johan2 wake word confirmation
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.johan2_wake_word
+        from: "on"
+        to: "off"
+      - trigger: state
+        entity_id: input_boolean.johan2_wake_word
+        from: "off"
+        to: "on"
+    actions:
+      # Let the second press's existing cancel reach Johan2 before the announcement.
+      - delay:
+          milliseconds: 500
+      - action: script.announce
+        data:
+          target: johan2
+          message: "{{ 'Spraakbediening. Aan.' if is_state('input_boolean.johan2_wake_word', 'on') else 'Spraakbediening. Uit.' }}"
+          ignore_quiet_hours: true

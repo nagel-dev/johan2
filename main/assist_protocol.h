@@ -9,6 +9,8 @@ class AssistProtocol {
 public:
     enum class Event { None, Authenticate, Ready, Wake, Listening, Processing, RemoteStart, RemoteCancel, OwnerChanged, SyncError, WifiError, DiagnosticsError, LocalAnnouncement, LocalAnnouncementStop, LocalAnnouncementError, Transcript, SpeechReady, StartupSpeechReady, StartupSpeechFailed, StopTranscript, PlaybackAccepted, PlaybackFailed, Silent, Finished, Error, AuthInvalid };
     bool end_cue_enabled = true; // HA helper controls only the end cue; starts always beep.
+    bool wake_word_enabled = true;
+    bool wake_control_ready = false; // Wait for HA's restored switch before passive listening.
     bool intercom_armed = false; // Initial snapshots never re-arm the microphone.
     bool owns_voice = false; // Fail closed until HA grants this device voice ownership.
     bool authenticated = false;
@@ -31,6 +33,12 @@ public:
     bool any_streaming() const { return streaming || stop_streaming; }
     uint8_t active_handler() const { return stop_streaming ? stop_handler : handler; }
     bool gate_wake_audio() const { return streaming && awaiting_wake_ && !stop_streaming; }
+    bool waiting_for_wake() const { return running && awaiting_wake_; }
+    bool passive_wake_allowed() const { return wake_control_ready && wake_word_enabled; }
+    bool microphone_needed(bool passive_owner, bool pending_command) const {
+        return authenticated && ((passive_owner && passive_wake_allowed()) ||
+            (running && !waiting_for_wake()) || stop_running || pending_command);
+    }
     bool command_audio_active() const {
         return running && streaming && command_active && !awaiting_wake_ && !stop_streaming;
     }
@@ -58,6 +66,7 @@ public:
         local_token_.clear();
         last_local_url_.clear();
         owns_voice = false;
+        wake_control_ready = false; // Retain the setting across reconnects until HA refreshes it.
         intercom_armed = false;
         intercom_id_ = 0;
         last_start_.clear();
@@ -167,6 +176,7 @@ public:
         doc["entity_ids"].add("input_button.johan2_assist_cancel");
         doc["entity_ids"].add("input_select.voice_device");
         doc["entity_ids"].add("input_boolean.johan2_listening_cue");
+        doc["entity_ids"].add("input_boolean.johan2_wake_word");
         std::string result;
         serializeJson(doc, result);
         return result;
@@ -322,6 +332,14 @@ public:
             if (added["input_button.johan2_assist_cancel"]["s"].is<const char*>())
                 last_cancel_ = added["input_button.johan2_assist_cancel"]["s"].as<const char*>();
             const auto changed = doc["event"]["c"];
+            wake_control_ready = true;
+            JsonVariantConst wake = changed["input_boolean.johan2_wake_word"]["+"]["s"];
+            if (wake.isNull()) wake = added["input_boolean.johan2_wake_word"]["s"];
+            // Missing helper preserves compatibility with older HA packages;
+            // an unavailable/removed configured helper pauses passive listening.
+            if (wake.is<const char*>()) wake_word_enabled = wake.as<std::string>() == "on";
+            for (JsonVariantConst removed : doc["event"]["r"].as<JsonArrayConst>())
+                if (removed.as<std::string>() == "input_boolean.johan2_wake_word") wake_word_enabled = false;
             const bool start = pressed(changed["input_button.johan2_assist_start"]["+"]["s"], last_start_);
             const bool cancel = pressed(changed["input_button.johan2_assist_cancel"]["+"]["s"], last_cancel_);
             JsonVariantConst owner = changed["input_select.voice_device"]["+"]["s"];

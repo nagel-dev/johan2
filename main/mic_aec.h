@@ -13,6 +13,7 @@ public:
     static constexpr size_t kFrame = 512;
     bool init();
     void set_delay_ms(int delay_ms);
+    void reset_capture();
     int delay_ms() const { return delay_ms_; }
     void push_reference(const int16_t* stereo, int64_t end_us) { reference_.push(stereo, end_us); }
     // Append up to one 256-sample microphone DMA block. True means 512 samples ready.

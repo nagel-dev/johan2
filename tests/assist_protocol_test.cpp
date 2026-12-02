@@ -74,9 +74,80 @@ static void intercom_control() {
     assert(!p.intercom_armed);
 }
 
+static void wake_word_control() {
+    AssistProtocol p;
+    assert(!p.passive_wake_allowed());
+    p.receive(R"({"type":"auth_ok"})");
+    JsonDocument doc;
+    deserializeJson(doc, p.subscribe_control());
+    assert(doc["entity_ids"][4] == "input_boolean.johan2_wake_word");
+    p.receive(R"({"id":999,"type":"event","event":{"a":{"input_boolean.johan2_wake_word":{"s":"on"}}}})");
+    assert(!p.passive_wake_allowed());
+    p.receive(R"({"id":1,"type":"event","event":{"a":{"input_boolean.johan2_wake_word":{"s":"off"}}}})");
+    assert(p.wake_control_ready && !p.wake_word_enabled && !p.passive_wake_allowed());
+    deserializeJson(doc, p.begin("", true, nullptr, true));
+    assert(doc["start_stage"] == "stt" && !p.waiting_for_wake());
+    p.reset();
+    assert(!p.wake_control_ready && !p.wake_word_enabled && !p.passive_wake_allowed());
+    p.receive(R"({"type":"auth_ok"})");
+    deserializeJson(doc, p.subscribe_control());
+    const int id = doc["id"];
+    const auto change = [&](const char* state) {
+        const std::string payload = "{\"id\":" + std::to_string(id) +
+            ",\"type\":\"event\",\"event\":{\"c\":{\"input_boolean.johan2_wake_word\":{\"+\":{\"s\":\"" + state + "\"}}}}}";
+        p.receive(payload.c_str());
+    };
+    change("on");
+    assert(p.passive_wake_allowed());
+    p.begin("");
+    assert(p.waiting_for_wake());
+    change("off");
+    assert(!p.passive_wake_allowed() && p.waiting_for_wake());
+    change("on");
+    change("unavailable");
+    assert(!p.passive_wake_allowed());
+    change("on");
+    const std::string removal = "{\"id\":" + std::to_string(id) +
+        ",\"type\":\"event\",\"event\":{\"r\":[\"input_boolean.johan2_wake_word\"]}}";
+    p.receive(removal.c_str());
+    assert(!p.passive_wake_allowed());
+    // Older HA packages without this helper keep their existing behavior.
+    AssistProtocol legacy;
+    legacy.receive(R"({"type":"auth_ok"})");
+    legacy.subscribe_control();
+    legacy.receive(R"({"id":1,"type":"event","event":{"a":{}}})");
+    assert(legacy.passive_wake_allowed());
+}
+
+static void microphone_demand() {
+    AssistProtocol p;
+    assert(!p.microphone_needed(true, true)); // Offline never captures.
+    p.authenticated = true;
+    assert(!p.microphone_needed(true, false)); // Await restored HA controls.
+    p.wake_control_ready = true;
+    assert(p.microphone_needed(true, false));
+    assert(!p.microphone_needed(false, false)); // Another voice owner.
+    p.wake_word_enabled = false;
+    assert(!p.microphone_needed(true, false));
+    assert(p.microphone_needed(true, true)); // Manual start/follow-up pending.
+    p.begin("", true, "", true);
+    assert(p.microphone_needed(true, false)); // Manual command survives toggle off.
+    p.running = false;
+    p.stop_running = true;
+    assert(p.microphone_needed(true, false)); // Stop listener during an answer.
+    p.reset();
+    p.authenticated = p.wake_control_ready = true;
+    p.begin("", true);
+    assert(p.waiting_for_wake());
+    p.wake_word_enabled = false;
+    assert(!p.microphone_needed(true, false)); // Cancelled passive pipeline.
+}
+
 int main() {
+    microphone_demand();
     service_calls();
     intercom_control();
+    wake_word_control();
     AssistProtocol p;
     AssistProtocol startup;
     JsonDocument startup_request;

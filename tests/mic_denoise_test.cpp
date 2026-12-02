@@ -28,6 +28,8 @@ int main() {
         assert(std::isfinite(output));
         assert(std::abs(output - expected) < 0.002f);
     }
+    identity.reset();
+    for (int i = 0; i < 2048; ++i) assert(identity.process(0) == 0);
     MicDenoise silence(true, 180);
     for (int i = 0; i < 48000; ++i) assert(silence.process(0) == 0);
     const double rejection = 10 * std::log10(level(140, true, 20) / level(140, false, 20));

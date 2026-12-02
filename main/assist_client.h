@@ -27,6 +27,7 @@ public:
     void start(AudioOutput& audio);
     // Called by the microphone task: bounded queue copy, never waits for networking.
     void submit(const int16_t* samples, size_t count);
+    bool microphone_needed() const { return microphone_needed_.load(); }
     bool command_active() const { return command_active_.load(); }
 private:
     struct Audio { uint16_t count; int16_t samples[SAMPLES]; };
@@ -67,6 +68,7 @@ private:
     CommandEndpoint endpoint_;
     int endpoint_run_{-1};
 #endif
+    std::atomic<bool> microphone_needed_{false};
     std::atomic<bool> accepting_{false};
     std::atomic<bool> command_active_{false};
     std::atomic<bool> transport_failed_{false};

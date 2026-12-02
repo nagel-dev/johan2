@@ -23,6 +23,11 @@ public:
         }
         for (auto& tap : taps_) tap /= sum;
     }
+    void reset() {
+        head_ = next_ = used_ = 0;
+        last_end_ = 0;
+        std::fill_n(history_, kTaps, 0.0f);
+    }
     void push(const int16_t* stereo, int64_t end_us) {
         const bool gap = last_end_ && std::abs(end_us - last_end_ - 5000) > 2000;
         const bool warming = !last_end_ || gap;

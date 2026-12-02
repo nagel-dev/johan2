@@ -13,6 +13,14 @@ bool MicAec::init() {
     else ESP_LOGI("mic_aec", "AEC ready: 16 kHz, 512 samples, reference delay %d ms", delay_ms_);
     return handle_ != nullptr;
 }
+void MicAec::reset_capture() {
+    filled_ = 0;
+    frame_reference_ok_ = true;
+    reference_.reset();
+    if (handle_) aec_destroy(handle_);
+    handle_ = nullptr;
+    init();
+}
 void MicAec::set_delay_ms(int delay_ms) {
     if (delay_ms < 0 || delay_ms > 150 || delay_ms == delay_ms_) return;
     delay_ms_ = delay_ms;

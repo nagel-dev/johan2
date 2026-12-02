@@ -345,6 +345,15 @@ void AssistClient::run() {
 #endif
     ESP_ERROR_CHECK(esp_websocket_client_start(socket_));
     while (true) {
+        // Publish only demand across tasks; protocol state remains Assist-task-owned.
+        const bool passive_owner =
+#ifdef CONFIG_JOHAN2_HOMEDASH_SYNC
+            protocol_.owns_voice;
+#else
+            true;
+#endif
+        microphone_needed_.store(protocol_.microphone_needed(passive_owner,
+            remote_start_pending_ || followup_ || wake_handoff_));
         const bool failed = transport_failed_.exchange(false);
         if (failed ||
             (protocol_.running && esp_timer_get_time() >= run_deadline_) ||
@@ -385,6 +394,9 @@ void AssistClient::run() {
                 if (was_intercom_armed != protocol_.intercom_armed)
                     audio_->set_intercom_armed(protocol_.intercom_armed);
                 free(message.text);
+                if (!protocol_.wake_word_enabled && protocol_.waiting_for_wake()) {
+                    cancel_command(false);
+                }
                 if (protocol_.last_event() == "run-start" && !followup_ &&
                     strcmp(assist_state_, "starting") != 0)
                     run_deadline_ = esp_timer_get_time() + 310000000;
@@ -412,8 +424,8 @@ void AssistClient::run() {
                     if (CONFIG_JOHAN2_SENDSPIN_PAIRING_CODE[0] && !send_text(protocol_.subscribe_intercom()))
                         ESP_LOGW(TAG, "Could not subscribe to the intercom control");
                     if (kDirectReplies && !send_text(protocol_.subscribe_announcements())) transport_failed_.store(true);
-#ifdef CONFIG_JOHAN2_HOMEDASH_SYNC
                     if (!send_text(protocol_.subscribe_control())) transport_failed_.store(true);
+#ifdef CONFIG_JOHAN2_HOMEDASH_SYNC
                     if (!send_text(protocol_.pipeline_update(CONFIG_JOHAN2_HA_PIPELINE))) ESP_LOGW(TAG, "Pipeline report delayed");
 #endif
                     publish_state(remote_start_pending_ ? "starting" : "idle", true);
@@ -446,8 +458,10 @@ void AssistClient::run() {
                         report_local_announcement(token, "queued");
                     }
                 } else if (result == AssistProtocol::Event::OwnerChanged) {
+#ifdef CONFIG_JOHAN2_HOMEDASH_SYNC
                     ESP_LOGI(TAG, "Voice ownership %s", protocol_.owns_voice ? "granted" : "revoked");
                     if (!protocol_.owns_voice) cancel_command(true);
+#endif
                 } else if (result == AssistProtocol::Event::RemoteStart) {
 #ifdef CONFIG_JOHAN2_HOMEDASH_SYNC
                     if (!protocol_.owns_voice) continue;
@@ -788,6 +802,7 @@ void AssistClient::run() {
             true;
 #endif
         if (voice_allowed && protocol_.authenticated && !protocol_.running && !protocol_.announcement_pending &&
+            (remote_start_pending_ || protocol_.passive_wake_allowed()) &&
             !playback_.speech() && (local_announcement_token_.empty() || remote_start_pending_ || wake_handoff_) && deferred_reply_.empty() &&
             (!cue_.blocked(now) || wake_handoff_) && now >= retry_at_) {
             // The wake handoff must initialize STT before the readiness cue ends.
