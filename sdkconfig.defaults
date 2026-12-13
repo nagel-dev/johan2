@@ -20,5 +20,8 @@ CONFIG_SENDSPIN_ENABLE_SOURCE=y
 # CONFIG_SENDSPIN_ENABLE_ARTWORK is not set
 # CONFIG_SENDSPIN_ENABLE_VISUALIZER is not set
 
+# Keep the temporary microphone recording server off in fresh configurations.
+# CONFIG_JOHAN2_MIC_DIAGNOSTICS is not set
+
 # Restore the scheduler rate used by the working 0.2.0 firmware.
 CONFIG_FREERTOS_HZ=100

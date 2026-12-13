@@ -1,5 +1,11 @@
 # Changes
 
+## 2026-12-13 (microphone diagnostics build default)
+
+- Explicitly disable the temporary microphone recording server in the shared
+  build defaults. Existing local configurations must have
+  `JOHAN2_MIC_DIAGNOSTICS` disabled separately.
+
 ## 2026-12-13 (capture and recovery fixes)
 
 - Reset timed-out microphone recordings and clear partial audio before the
