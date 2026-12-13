@@ -151,13 +151,14 @@ class Johan2Light(SwitchEntity, asyncio.DatagramProtocol):
         async with self.lock:
             if not self._attr_is_on:
                 return
-            if self.worker and self.worker is not asyncio.current_task():
-                self.worker.cancel()
+            worker = self.worker
+            self.worker = None
+            if worker and worker is not asyncio.current_task():
+                worker.cancel()
                 try:
-                    await self.worker
+                    await worker
                 except asyncio.CancelledError:
                     pass
-                self.worker = None
             self._attr_is_on = False
             try:
                 await self.hass.services.async_call("scene", "turn_on", {
@@ -174,8 +175,7 @@ class Johan2Light(SwitchEntity, asyncio.DatagramProtocol):
             while self._attr_is_on:
                 self.changed.clear()
                 if time.monotonic() - self.received > 5:
-                    await self.async_turn_off()
-                    return
+                    break
                 async with self.lock:
                     if not self._attr_is_on:
                         return
@@ -204,4 +204,7 @@ class Johan2Light(SwitchEntity, asyncio.DatagramProtocol):
             raise
         except Exception:
             _LOGGER.exception("Johan2 lichteffect gestopt")
+        try:
             await self.async_turn_off()
+        except Exception:
+            _LOGGER.exception("Johan2 lichtscène kon niet worden hersteld")

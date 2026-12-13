@@ -693,9 +693,18 @@ void AssistClient::run() {
                 const PlaybackJob completed = playback_;
                 playback_.clear();
                 if (!completed.speech()) {
-                    if (result != TtsPlayer::CueDone) ESP_LOGW(TAG, "Unexpected cue playback result: %d", result);
                     cue_.finished(esp_timer_get_time());
                     xQueueReset(audio_queue_);
+                    if (result == TtsPlayer::Failed) {
+                        ESP_LOGW(TAG, "Listening %s cue playback failed",
+                                 completed.is(PlaybackJob::Kind::StartCue) ? "start" : "end");
+                        if (completed.is(PlaybackJob::Kind::StartCue) &&
+                            (wake_handoff_ || (protocol_.command_active && protocol_.streaming))) {
+                            cancel_command(false);
+                            retry_at_ = now + 1000000;
+                            publish_state("error");
+                        }
+                    }
                 } else {
                     const bool startup = completed.is(PlaybackJob::Kind::Startup);
                     const bool local = completed.is(PlaybackJob::Kind::Announcement);

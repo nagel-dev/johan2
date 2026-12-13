@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -18,6 +19,7 @@ namespace {
 constexpr size_t SAMPLE_COUNT = 16000 * 15;
 enum State { Idle, Recording, Ready };
 std::atomic<State> state{Idle};
+std::mutex capture_mutex; // Serializes a time-out with the capture task's current block.
 enum Mode { Mono, Compare, Aec };
 Mode mode = Mono, compare_mode = Compare, aec_mode = Aec;
 std::atomic<bool> aec_ready{false};
@@ -39,10 +41,6 @@ void le16(uint8_t* p, uint16_t n) { p[0] = n; p[1] = n >> 8; }
 void le32(uint8_t* p, uint32_t n) { le16(p, n); le16(p + 2, n >> 16); }
 esp_err_t record(httpd_req_t* req) {
     // HTTP server invokes handlers serially. Only the capture task publishes Ready.
-    if (state.load(std::memory_order_acquire) == Recording) {
-        httpd_resp_set_status(req, "503 Service Unavailable");
-        return httpd_resp_sendstr(req, "Capture still running; retry later");
-    }
     if (!buffer) buffer = static_cast<uint8_t*>(heap_caps_malloc(BUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!buffer) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No recording RAM");
     mode = req->user_ctx ? *static_cast<Mode*>(req->user_ctx) : Mono;
@@ -82,17 +80,28 @@ esp_err_t record(httpd_req_t* req) {
             }
         }
     }
-    for (size_t i = 0; i < 5; ++i) aec_initial[i] = aec_counters[i].load();
-    captured = 0;
-    read_errors = 0;
-    max_processing_us = 0;
-    minimum_gain = maximum_gain = 0;
-    last_block = max_interval = elapsed = 0;
-    started = esp_timer_get_time();
+    {
+        std::lock_guard<std::mutex> lock(capture_mutex);
+        for (size_t i = 0; i < 5; ++i) aec_initial[i] = aec_counters[i].load();
+        captured = 0;
+        read_errors = 0;
+        max_processing_us = 0;
+        minimum_gain = maximum_gain = 0;
+        last_block = max_interval = elapsed = 0;
+        started = esp_timer_get_time();
+    }
     state.store(Recording, std::memory_order_release);
     while (state.load(std::memory_order_acquire) != Ready) {
-        if (esp_timer_get_time() - started > 20000000)
+        if (esp_timer_get_time() - started > 20000000) {
+            {
+                std::lock_guard<std::mutex> lock(capture_mutex);
+                if (state.load(std::memory_order_acquire) == Ready) break;
+                state.store(Idle, std::memory_order_release);
+            }
+            // Idle stops new writes; the server will not start the next request until we return.
+            memset(buffer, 0, BUFFER_BYTES);
             return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Capture stalled; no WAV available");
+        }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     double squares = 0;
@@ -194,6 +203,8 @@ void mic_diagnostics::start() {
 }
 void mic_diagnostics::feed(const int32_t* raw, const int16_t* pcm, size_t count, bool read_error, uint32_t processing_us, float effective_gain, const int16_t* reference, const int16_t* clean) {
     if (state.load(std::memory_order_acquire) != Recording) return;
+    std::unique_lock<std::mutex> lock(capture_mutex, std::try_to_lock);
+    if (!lock.owns_lock() || state.load(std::memory_order_acquire) != Recording) return;
     if (read_error) ++read_errors;
     max_processing_us = std::max(max_processing_us, processing_us);
     if (!count) return;

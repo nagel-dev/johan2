@@ -85,19 +85,21 @@ void TtsPlayer::task(void* context) {
 }
 
 TtsPlayer::Result TtsPlayer::play_listening_cue() {
+    bool played = false;
     if (!cancel_.load() && audio_->tts_begin()) {
-        for (size_t offset = 0; offset < ListeningCuePcm::kFrames && !cancel_.load();) {
+        size_t offset = 0;
+        while (offset < ListeningCuePcm::kFrames && !cancel_.load()) {
             const size_t frames = ListeningCuePcm::render(out_, offset, 512, mode_ == Mode::EndCue);
             if (!audio_->tts_write(out_, frames, cancel_)) break;
             offset += frames;
         }
         // A short cue fits in the music mix buffer. Let it reach the DAC before
         // tts_end() clears that buffer; bound waiting if the stream has stalled.
-        if (!cancel_.load() && !audio_->tts_drain(250)) ESP_LOGW(TAG, "Listening cue mix timed out");
+        if (offset == ListeningCuePcm::kFrames && !cancel_.load()) played = audio_->tts_drain(250);
         audio_->tts_end();
     }
-    cancel_.store(false);
-    return CueDone;
+    if (cancel_.exchange(false)) return Cancelled;
+    return played ? CueDone : Failed;
 }
 
 bool TtsPlayer::flush() {

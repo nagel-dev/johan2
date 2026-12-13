@@ -188,6 +188,29 @@ class SwitchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(effect._attr_is_on)
         self.assertEqual(effect.hass.services.calls[-1][:2], ('scene', 'turn_on'))
 
+    async def test_failed_automatic_restore_can_be_retried(self):
+        effect, _ = self.make()
+        normal = effect.hass.services.async_call
+
+        async def fail_restore(domain, service, *args, **kwargs):
+            if (domain, service) == ('scene', 'turn_on'):
+                raise RuntimeError('scene unavailable')
+            await normal(domain, service, *args, **kwargs)
+
+        effect.hass.services.async_call = fail_restore
+        self.feed(effect, 20)
+        await effect.async_turn_on()
+        worker = effect.worker
+        effect.received -= 6
+        with self.assertLogs(light._LOGGER, level='ERROR'):
+            await worker
+        self.assertTrue(effect._attr_is_on)
+        self.assertIsNone(effect.worker)
+        effect.hass.services.async_call = normal
+        await effect.async_turn_off()
+        self.assertFalse(effect._attr_is_on)
+        self.assertEqual(effect.hass.services.calls[-1][:2], ('scene', 'turn_on'))
+
 
 if __name__ == '__main__':
     unittest.main()

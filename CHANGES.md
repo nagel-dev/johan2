@@ -1,5 +1,19 @@
 # Changes
 
+## 2026-12-13 (capture and recovery fixes)
+
+- Reset timed-out microphone recordings and clear partial audio before the
+  next request. Recording still requires an active listener.
+- Cancel the Assist command when its start cue cannot play. An end-cue
+  failure still allows the spoken reply to play.
+- Allow Home Assistant to retry restoring the light scene after an automatic
+  restore fails. Return a validation error for calendar date ranges that
+  overflow the exclusive end date.
+- Preserve unrelated `sdkconfig.local` settings when importing HomeDash Wi-Fi.
+  Repair the host audio-output test fixture and cover the failure paths.
+- Validation: 27 host test files passed. The ESP-IDF 6.0.1 firmware built via
+  `./scripts/idf.sh build`. No firmware was flashed or verified on hardware.
+
 ## 2026-12-02 (wake-word confirmation pause)
 
 - Split the toggle confirmation into “Spraakbediening. Aan.” /

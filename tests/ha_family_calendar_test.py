@@ -91,9 +91,12 @@ assert run()[0]["end_date_inclusive"] == "2029-02-27"
 for fields in (
     {"start_date": "ongeldig"}, {"start_date": "2026-2-03"},
     {"end_date": "2026-02-30"}, {"start_date": "2027-01-02", "end_date": "2027-01-01"},
+    {"start_date": "9999-12-31"}, {"start_date": "9999-12-30", "end_date": "9999-12-31"},
 ):
     result, calls = run(fields)
     assert "error" in result and not calls
+result, calls = run({"start_date": "9999-12-30", "end_date": "9999-12-30"})
+assert result["end_date_inclusive"] == "9999-12-30" and len(calls) == 1
 result, _ = run(response={"calendar.family": {}})
 assert "error" in result
 

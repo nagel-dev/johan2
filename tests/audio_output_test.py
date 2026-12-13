@@ -6,7 +6,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / "main/audio_output.cpp").read_text()
 methods = source[source.index("bool AudioOutput::tts_begin()"):
-                 source.index("void AudioOutput::microphone_task(")]
+                 source.index("void AudioOutput::set_intercom_armed(")]
 fixture = r"""
 #include <algorithm>
 #include <atomic>

@@ -3,6 +3,7 @@
 /sdkconfig
 /sdkconfig.old
 /sdkconfig.local
+/.sdkconfig.local.*
 /.env
 /.vscode/settings.json
 __pycache__/

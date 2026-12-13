@@ -41,6 +41,13 @@ script:
                 error: Gebruik geldige datums in de vorm YYYY-MM-DD.
           - stop: Gebruik geldige datums in de vorm YYYY-MM-DD.
             response_variable: error_result
+      - if: "{{ end_text == '9999-12-31' or (not end_text and start_text[:4] == '9999') }}"
+        then:
+          - variables:
+              error_result:
+                error: De zoekperiode eindigt buiten het ondersteunde datumbereik.
+          - stop: De zoekperiode eindigt buiten het ondersteunde datumbereik.
+            response_variable: error_result
       - variables:
           first_day: "{{ start_text }}"
           end_exclusive: >-

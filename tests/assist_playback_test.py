@@ -54,7 +54,9 @@ struct AssistClient {
     Cue cue_;
     int audio_queue_ = 0;
     bool remote_start_pending_ = false, local_success = false;
-    int forwards = 0, local_finished = 0;
+    bool wake_handoff_ = false;
+    struct { bool command_active = false, streaming = false; } protocol_;
+    int forwards = 0, local_finished = 0, command_cancels = 0;
     int64_t retry_at_ = 0, speech_at_ = 0;
     std::string local_announcement_token_, local_announcement_url_, state;
     bool start_playback(PlaybackJob::Kind kind, int64_t deadline, const std::string& url = {});
@@ -64,6 +66,7 @@ struct AssistClient {
         local_announcement_token_.clear(); local_announcement_url_.clear();
     }
     void publish_state(const char* value) { state = value; }
+    void cancel_command(bool stop_playback) { assert(!stop_playback); ++command_cancels; }
     void forward_to_player() { ++forwards; }
     void tick(int64_t now) { @POLL@ }
 };
@@ -128,6 +131,29 @@ int main() {
         assert(!c.playback_.active());
     }
     assert(c.cue_.finishes == 2);
+    c.protocol_.command_active = c.protocol_.streaming = true;
+    for (auto kind : {Kind::StartCue, Kind::EndCue}) {
+        assert(c.start_playback(kind, 0));
+        c.tts_.result = TtsPlayer::Failed;
+        c.state = "listening";
+        c.tick(1002);
+        assert(!c.playback_.active() && c.command_cancels == 1);
+        assert(c.state == (kind == Kind::StartCue ? "error" : "listening"));
+    }
+    assert(c.start_playback(Kind::StartCue, 0));
+    c.tts_.result = TtsPlayer::Cancelled;
+    c.tick(1003);
+    assert(!c.playback_.active() && c.command_cancels == 1);
+    c.protocol_.command_active = c.protocol_.streaming = false;
+    assert(c.start_playback(Kind::StartCue, 0));
+    c.tts_.result = TtsPlayer::Failed;
+    c.tick(1004);
+    assert(c.command_cancels == 1); // The command already ended before the cue result arrived.
+    c.wake_handoff_ = true;
+    assert(c.start_playback(Kind::StartCue, 0));
+    c.tts_.result = TtsPlayer::Failed;
+    c.tick(1005);
+    assert(c.command_cancels == 2 && c.state == "error");
     puts("Assist playback job: exclusion, timeout, cancellation, fallback and cues passed");
 }
 '''

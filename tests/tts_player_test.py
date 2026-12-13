@@ -6,7 +6,9 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / "main/tts_player.cpp").read_text()
 play = source[source.index("TtsPlayer::Result TtsPlayer::play()"):]
+cue = source[source.index("TtsPlayer::Result TtsPlayer::play_listening_cue()"):source.index("bool TtsPlayer::flush()")]
 fixture = r"""
+#include "listening_cue.h"
 #include <atomic>
 #include <cassert>
 #include <cstdint>
@@ -30,7 +32,10 @@ struct esp_http_client_config_t {
 };
 struct esp_audio_simple_dec_cfg_t { int dec_type; };
 struct AudioOutput {
-    bool tts_drain(int) { return true; }
+    bool begin_ok = true, write_ok = true, drain_ok = true;
+    bool tts_begin() { return begin_ok; }
+    bool tts_write(const int16_t*, size_t, const std::atomic<bool>&) { return write_ok; }
+    bool tts_drain(int) { return drain_ok; }
     void tts_end() {}
 };
 static bool fail_allocation = false, fail_client = false, fail_fetch = false, bad_format = false;
@@ -80,7 +85,11 @@ static void esp_http_client_cleanup(void*) {
 }
 struct TtsPlayer {
     enum Result { None, Ok, Unsupported, Failed, CueDone, Cancelled };
+    enum class Mode { StartCue, EndCue };
+    Mode mode_ = Mode::StartCue;
+    int16_t out_[1024]{};
     Result play();
+    Result play_listening_cue();
     static esp_err_t http_event(esp_http_client_event_t*) { return ESP_OK; }
     bool decode(uint8_t*, size_t) { started_ = true; return true; }
     bool flush() { return true; }
@@ -102,6 +111,18 @@ checks = r"""
 #undef free
 int main() {
     TtsPlayer player;
+    assert(player.play_listening_cue() == TtsPlayer::CueDone);
+    player.output.begin_ok = false;
+    assert(player.play_listening_cue() == TtsPlayer::Failed);
+    player.output.begin_ok = true;
+    player.output.write_ok = false;
+    assert(player.play_listening_cue() == TtsPlayer::Failed);
+    player.output.write_ok = true;
+    player.output.drain_ok = false;
+    assert(player.play_listening_cue() == TtsPlayer::Failed);
+    player.output.drain_ok = true;
+    player.cancel_.store(true);
+    assert(player.play_listening_cue() == TtsPlayer::Cancelled && !player.cancel_.load());
     fail_allocation = true;
     assert(player.play() == TtsPlayer::Unsupported);
     assert(!player.decoded_ && outstanding == 0);
@@ -144,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="johan2-tts-player-test-") as directory:
     binary = Path(directory) / "tts_player"
     subprocess.run(
         ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable",
-         "-fsanitize=address,undefined", "-x", "c++", "-", "-o", str(binary)],
-        input=fixture + play + checks, text=True, check=True,
+         "-fsanitize=address,undefined", "-I", str(root / "main"), "-x", "c++", "-", "-o", str(binary)],
+        input=fixture + cue + play + checks, text=True, check=True,
     )
     subprocess.run([str(binary)], check=True)
