@@ -40,8 +40,14 @@
 - Validation: ESP-IDF 6.0.1 build through `./scripts/idf.sh build` passes. Host
   tests cover capture transitions with AEC/denoising on and off, intercom hold
   expiry, Assist demand/ownership, AEC history reset, denoiser reset and existing
-  Assist handoffs. Not flashed; physical resume behavior and power draw remain
-  unverified.
+  Assist handoffs.
+- Deployment: flashed via `./scripts/idf.sh` over USB; image hashes verified and
+  HA reauthenticated. Serial logs confirm capture pauses with wake word off,
+  resumes when enabled, and resumes into STT for a manual start while off;
+  cancelling the manual session pauses capture again. Restored the original
+  wake-word setting (on). Initial test ran during startup; repeated after startup
+  and passed. Audible recognition/playback and power draw remain unverified.
+  No HA restart or automation reload; the revised spoken pause is still pending.
 
 ## 2026-12-02 (music-only LEDs)
 
