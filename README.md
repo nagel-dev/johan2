@@ -103,7 +103,7 @@ would discard the stored key and pairing records.
 
 ### RODRET wake-word toggle
 
-Install `ha/packages/johan2_wake_word.yaml` and enable
+Install `ha/packages/johan2_wake_word.yaml` from this repository and enable
 `input_boolean.johan2_wake_word` once on first installation. Home Assistant
 restores the last setting on subsequent restarts. Double-press the IKEA
 RODRET bottom button (within 500 ms) to toggle background wake-word listening;
@@ -169,11 +169,12 @@ player and adjust output delay if the connected amplifier adds latency.
 
 ## Home Assistant-aankondigingen
 
-Alle HA-configuratie voor Johan2 en HomeDash staat centraal in
-[HomeDash's `ha/`](https://github.com/nagel-dev/homedash/tree/main/ha), niet in deze
-firmwarerepository. Zie de
-[HA-handleiding](https://github.com/nagel-dev/homedash/blob/main/ha/README.md)
-voor pakketten, de douchetimer, handmatige tests en de deurmelding-blueprint.
+Johan2-specifieke HA-pakketten staan in deze repository. De gedeelde
+Assist-, Wi-Fi-, aankondigings- en HomeDash-koppelingen staan in
+[HomeDash's `ha/`](https://github.com/nagel-dev/homedash/tree/main/ha). Zie de
+[HomeDash HA-handleiding](https://github.com/nagel-dev/homedash/blob/main/ha/README.md)
+voor die gedeelde pakketten, de douchetimer, handmatige tests en de
+deurmelding-blueprint.
 
 ### INMP441 microphone
 
